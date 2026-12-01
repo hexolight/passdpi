@@ -140,7 +140,7 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding CancelTestCommand}"
                                     Content="{Binding [Home.Cancel], Source={x:Static app:Loc.I}}"/>
                             <TextBlock Text="{Binding ProgressText}" Style="{StaticResource Sub}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                       TextWrapping="Wrap"/>
                         </DockPanel>
                     </StackPanel>
                 </StackPanel>
@@ -266,9 +266,10 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <Border Style="{StaticResource Card}" Padding="4">
-                    <TextBox x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap"
+                    <TextBox x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                              FontFamily="{StaticResource MonoFont}" FontSize="11" Background="Transparent" BorderThickness="0"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextChanged="LogChanged"/>
+                             VerticalContentAlignment="Top"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextChanged="LogChanged"/>
                 </Border>
                 <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                     <Button Content="{Binding [Log.Refresh], Source={x:Static app:Loc.I}}" Command="{Binding RefreshLogCommand}" Margin="0,0,8,0"/>
@@ -307,6 +308,25 @@
                                                  Command="{Binding SetThemeCommand}" CommandParameter="light"/>
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [Settings.Priority], Source={x:Static app:Loc.I}}" Style="{StaticResource H2}"/>
+                            <Border Background="{DynamicResource Bg}" CornerRadius="9" Padding="1" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource Segment}" GroupName="priority" MinWidth="90"
+                                                 Content="{Binding [Settings.PrioritySpeed], Source={x:Static app:Loc.I}}"
+                                                 IsChecked="{Binding Priority, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=Speed}"
+                                                 Command="{Binding SetPriorityCommand}" CommandParameter="Speed"/>
+                                    <RadioButton Style="{StaticResource Segment}" GroupName="priority" MinWidth="90"
+                                                 Content="{Binding [Settings.PriorityCompat], Source={x:Static app:Loc.I}}"
+                                                 IsChecked="{Binding Priority, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=Compatibility}"
+                                                 Command="{Binding SetPriorityCommand}" CommandParameter="Compatibility"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding [Settings.PriorityHint], Source={x:Static app:Loc.I}}" Style="{StaticResource Sub}" Margin="0,6,0,0"/>
                         </StackPanel>
                     </Border>
 

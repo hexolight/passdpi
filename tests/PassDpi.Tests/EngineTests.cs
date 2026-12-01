@@ -60,19 +60,40 @@ public class ArgumentWhitelistTests
     }
 
     [Fact]
-    public void Builtin_profile_ids_are_unique_and_minus9_is_first()
+    public void Builtin_profiles_are_unique_and_keep_every_id_older_versions_saved()
     {
         var ids = ProfileCatalog.BuiltIn.Select(p => p.Id).ToList();
         Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.Equal(27, ids.Count);
-        Assert.StartsWith("m9", ids[0]);
+        Assert.Equal(33, ids.Count);
+        for (var m = 1; m <= 9; m++)
+            foreach (var suffix in new[] { "", "-cfdns", "-ydns" })
+                Assert.NotNull(ProfileCatalog.Find($"m{m}{suffix}", null));
     }
 
     [Fact]
-    public void Fast_cloudflare_dns_is_tried_before_yandex()
+    public void Test_order_is_lightest_first_without_addons()
     {
-        var ids = ProfileCatalog.BuiltIn.Select(p => p.Id).ToList();
-        Assert.Equal(new[] { "m9-cfdns", "m9-ydns", "m9" }, ids.Take(3));
+        Assert.Equal(new[] { "l1", "l2", "m4", "m5", "m6", "m7", "m8", "m3", "m2", "m1" }, ProfileCatalog.TestOrder);
+        foreach (var id in ProfileCatalog.TestOrder)
+            Assert.Equal(ProfileTraits.None, ProfileCatalog.Get(id, DnsMode.None).Traits & (ProfileTraits.DnsRedirect | ProfileTraits.BlocksQuic));
+    }
+
+    [Fact]
+    public void Addons_combine_and_quic_block_profiles_pass_the_whitelist()
+    {
+        Assert.Equal("m5-cfdns-q", ProfileCatalog.WithQuicBlock(ProfileCatalog.Get("m5", DnsMode.Cloudflare)).Id);
+        Assert.Equal("m9-ydns", ProfileCatalog.WithQuicBlock(ProfileCatalog.Get("m8", DnsMode.Yandex)).Id); // -8 + -q is -9
+        Assert.Equal("m9", ProfileCatalog.WithQuicBlock(ProfileCatalog.Get("m9", DnsMode.None)).Id);
+        foreach (var id in ProfileCatalog.TestOrder)
+            foreach (var dns in Enum.GetValues<DnsMode>())
+            {
+                var p = ProfileCatalog.WithQuicBlock(ProfileCatalog.Get(id, dns));
+                Assert.True(p.Traits.HasFlag(ProfileTraits.BlocksQuic));
+                Assert.Equal(p.Args, ArgumentWhitelist.Validate(p.ArgsText, out _));
+                Assert.Equal(p, ProfileCatalog.Find(p.Id, null));
+            }
+        var custom = ProfileCatalog.Find("custom", "-5")!;
+        Assert.Same(custom, ProfileCatalog.WithQuicBlock(custom)); // never change what the user wrote
     }
 
     [Fact]

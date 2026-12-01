@@ -21,6 +21,8 @@ public sealed class ServiceSettings
 
     /// <summary>Last profile that started successfully; "Connect" falls back to it on networks without a memory.</summary>
     public string? LastProfileId { get; set; }
+
+    public TestPriority Priority { get; set; } = TestPriority.Speed;
 }
 
 public sealed class NetworkRecord
@@ -28,6 +30,9 @@ public sealed class NetworkRecord
     public string ProfileId { get; set; } = "";
     public double Score { get; set; }
     public DateTime TestedUtc { get; set; }
+
+    /// <summary>Salted hash of the network without the gateway MAC; null in records from before 0.2.0.</summary>
+    public string? Partial { get; set; }
 }
 
 public sealed class NetworkMemoryFile

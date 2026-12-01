@@ -33,10 +33,17 @@ public sealed class Controller : IDisposable
     private CancellationTokenSource? _testCts;
     private Task? _testTask;
 
-    // Crash restart with backoff
+    // Automatic recovery: a one-shot timer that exists only while something is wrong (see Recovery).
+    private readonly object _retryGate = new();
+    private Timer? _retryTimer;
+    private int _retryGeneration;            // a user action makes already queued retries stale
+    private int _retryCount;
+    private RetryKind _retryKind;
+    private volatile bool _needsRecovery;
+    private volatile bool _restoreAfterCancel; // the user pressed Cancel (not a command that takes over anyway)
+
     private int _crashCount;
     private DateTime _lastStartUtc;
-    private Timer? _restartTimer;
 
     private readonly CancellationTokenSource _shutdown = new();
 
@@ -56,7 +63,7 @@ public sealed class Controller : IDisposable
         _log = log;
         _engine = new EngineRunner(AppPaths.EngineDir, log);
         _engine.Crashed += OnEngineCrashed;
-        _tester = new ProfileTester(_engine, log);
+        _tester = new ProfileTester(new LiveTestEnvironment(_engine), log);
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -88,7 +95,7 @@ public sealed class Controller : IDisposable
     {
         _shutdown.Cancel();
         _testCts?.Cancel();
-        _restartTimer?.Dispose();
+        ResetRecovery();
         _engine.Stop();
         _log.Info("Service stopping.");
     }
@@ -104,9 +111,28 @@ public sealed class Controller : IDisposable
     /// <summary>Called (debounced) by the network watcher.</summary>
     public async Task OnNetworkChangedAsync()
     {
+        try { await HandleNetworkChangeAsync().ConfigureAwait(false); }
+        catch (OperationCanceledException) { /* shutting down */ }
+        catch (Exception ex)
+        {
+            // Network APIs can fail while adapters come and go. Don't lose the event: check again shortly.
+            _log.Warn($"Network change: {ex.Message}");
+            ScheduleRetry(RetryKind.Check, "the network state couldn't be read");
+        }
+    }
+
+    private async Task HandleNetworkChangeAsync()
+    {
         if (_shutdown.IsCancellationRequested || !_settings.Enabled) return;
-        var id = NetworkFingerprint.GetCurrent(_salt);
-        if (id?.Hash == _network?.Hash) return; // same network, nothing to do
+        var id = await ResolveNetworkAsync().ConfigureAwait(false);
+        if (id?.Hash == _network?.Hash)
+        {
+            // Same network: nothing to do, unless we're waiting for something to recover. Then this event may be it.
+            if (!_needsRecovery || IsTesting) return;
+            _log.Info("Connection changed while waiting to recover; checking now.");
+            await EnsureForCurrentNetworkAsync("connection change").ConfigureAwait(false);
+            return;
+        }
         _log.Info(id == null ? "Network lost." : $"Network changed: {id.Label}");
 
         // A test for the old network is meaningless now.
@@ -114,25 +140,112 @@ public sealed class Controller : IDisposable
         await EnsureForCurrentNetworkAsync("network change").ConfigureAwait(false);
     }
 
+    /// <summary>The current network. If it can't be identified completely, waits briefly, then matches it without the MAC.</summary>
+    private async Task<NetworkIdentity?> ResolveNetworkAsync()
+    {
+        var id = NetworkFingerprint.GetCurrent(_salt);
+        if (id is { Complete: false })
+        {
+            await Task.Delay(1000, _shutdown.Token).ConfigureAwait(false);
+            id = NetworkFingerprint.GetCurrent(_salt);
+        }
+        return id == null ? null : NetworkFingerprint.Stabilize(id, _network, _memory);
+    }
+
+    // ------------------------------------------------------------------ recovery
+
+    /// <summary>Everything is fine (or the user took over): forget pending retries.</summary>
+    private void ResetRecovery()
+    {
+        lock (_retryGate)
+        {
+            _retryGeneration++;
+            _retryTimer?.Dispose();
+            _retryTimer = null;
+            _retryCount = 0;
+            _needsRecovery = false;
+        }
+    }
+
+    /// <summary>
+    /// Like <see cref="ResetRecovery"/>, for when the engine should be running. If it crashed during the check that
+    /// just passed, resetting would erase the crash's retry, so look at the engine afterwards. (The engine is marked
+    /// as gone before the crash is reported, so a crash is either seen here or schedules its own retry later.)
+    /// </summary>
+    private void MarkRunningHealthy()
+    {
+        ResetRecovery();
+        if (_engine.IsRunning) return;
+        SetState(EngineState.Starting, "The engine stopped unexpectedly; restarting.", "CrashRestart");
+        ScheduleRetry(RetryKind.Start, "the engine stopped during a check");
+    }
+
+    /// <summary>A user command decides what happens next: drop automatic retries and start counting from zero.</summary>
+    private void UserTookOver()
+    {
+        ResetRecovery();
+        _crashCount = 0;
+    }
+
+    private void ScheduleRetry(RetryKind kind, string why, TimeSpan? delayOverride = null)
+    {
+        lock (_retryGate)
+        {
+            if (_shutdown.IsCancellationRequested || !_settings.Enabled) return;
+            if (kind != _retryKind) _retryCount = 0;
+            _retryKind = kind;
+            var delay = delayOverride ?? Recovery.Delay(kind, _retryCount++);
+            _needsRecovery = true;
+            var generation = ++_retryGeneration;
+            _retryTimer?.Dispose();
+            _retryTimer = new Timer(_ => _ = EnsureForCurrentNetworkAsync($"automatic retry: {why}", generation), null, delay, Timeout.InfiniteTimeSpan);
+            _log.Info($"Will try again in {delay.TotalSeconds:0} s ({why}).");
+        }
+    }
+
+    /// <summary>Runs <see cref="EnsureCoreAsync"/>; an unexpected error never leaves the service without a next attempt.</summary>
+    /// <param name="generation">Set for automatic retries: skipped if something newer happened in the meantime.</param>
+    private async Task EnsureForCurrentNetworkAsync(string reason, int? generation = null)
+    {
+        try { await EnsureCoreAsync(reason, generation).ConfigureAwait(false); }
+        catch (OperationCanceledException) { /* shutting down */ }
+        catch (Exception ex)
+        {
+            _log.Error($"{reason}: {ex}");
+            SetState(_engine.IsRunning ? EngineState.Running : EngineState.Error, "Unexpected error: " + ex.Message, "StartFailed");
+            ScheduleRetry(RetryKind.Start, "unexpected error");
+        }
+    }
+
     /// <summary>
     /// Brings the engine to the right state for the current network:
     /// manual profile → just run it; remembered profile → run + quick verify; otherwise → full test.
+    /// No Internet is never a reason to give up a profile: it keeps running and is checked again later.
     /// </summary>
-    private async Task EnsureForCurrentNetworkAsync(string reason)
+    private async Task EnsureCoreAsync(string reason, int? generation)
     {
         bool needTest = false;
+        var expected = 0;
         await _op.WaitAsync(_shutdown.Token).ConfigureAwait(false);
         try
         {
-            _network = NetworkFingerprint.GetCurrent(_salt);
+            if (generation is { } g && g != Volatile.Read(ref _retryGeneration)) return;
+            _network = await ResolveNetworkAsync().ConfigureAwait(false);
             if (!_settings.Enabled) { _engine.Stop(); SetState(EngineState.Off, "Disabled", "Disabled"); return; }
-            if (!_engineInstalled) { SetState(EngineState.Error, "GoodbyeDPI files are missing or invalid. Reinstall PassDPI.", "EngineMissing"); return; }
+            // Look again if the files were bad before: antivirus may have restored them since.
+            if (!_engineInstalled) _engineInstalled = EngineFiles.Verify(AppPaths.EngineDir, out _);
+            if (!_engineInstalled)
+            {
+                SetState(EngineState.Error, "GoodbyeDPI files are missing or invalid. Reinstall PassDPI.", "EngineMissing");
+                ScheduleRetry(RetryKind.Start, "engine files are missing or invalid");
+                return;
+            }
 
             if (_settings.ManualProfileId != null)
             {
                 var p = ProfileCatalog.Find(_settings.ManualProfileId, _settings.CustomArgs);
                 if (p == null) { SetState(EngineState.Error, "Selected profile is invalid.", "ProfileInvalid"); return; }
-                await StartProfileLocked(p, $"manual profile ({reason})").ConfigureAwait(false);
+                if (await StartProfileLocked(p, $"manual profile ({reason})").ConfigureAwait(false)) MarkRunningHealthy();
                 return;
             }
 
@@ -140,70 +253,102 @@ public sealed class Controller : IDisposable
             {
                 _log.Info("No network with a default gateway; waiting for one.");
                 SetState(_engine.IsRunning ? EngineState.Running : EngineState.Off, "No network", "NoNetwork");
+                ScheduleRetry(RetryKind.Check, "no network"); // in case the "network is back" event comes too early
                 return;
             }
 
             if (_memory.Networks.TryGetValue(_network.Hash, out var rec))
             {
+                if (rec.Partial == null && _network is { Complete: true, Partial.Length: > 0 })
+                {
+                    rec.Partial = _network.Partial; // records from older versions learn it once
+                    SaveMemory();
+                }
                 if (rec.ProfileId.Length == 0 && _engine.FindForeignEngines().Count > 0)
                 {
                     // "Sites open with the engine off" proves nothing while another GoodbyeDPI is active.
                     SetState(EngineState.Error, "Another GoodbyeDPI is running. Close it and run the test again.", "OtherEngine");
+                    ScheduleRetry(RetryKind.Check, "another GoodbyeDPI is running");
                     return;
                 }
                 if (rec.ProfileId.Length == 0)
                 {
                     // Remembered "no blocking here": confirm with the engine off.
                     _engine.Stop();
-                    var r = await _tester.VerifyAsync(_settings.Sites, _shutdown.Token).ConfigureAwait(false);
-                    if (r.ControlOk && r.Score >= 1.0) { SetState(EngineState.Off, "No blocking detected on this network", "NoBlocking"); return; }
-                    needTest = true;
-                }
-                else
-                {
-                    var p = ProfileCatalog.Find(rec.ProfileId, _settings.CustomArgs);
-                    if (p != null && await StartProfileLocked(p, $"remembered for this network ({reason})").ConfigureAwait(false))
+                    switch (await _tester.CheckAsync(false, _settings.Sites, x => x.Score >= 1.0, _shutdown.Token).ConfigureAwait(false))
                     {
-                        var r = await _tester.VerifyAsync(_settings.Sites, _shutdown.Token).ConfigureAwait(false);
-                        if (r.ControlOk && r.Score > 0 && r.Score >= rec.Score - 0.34)
-                        {
-                            SetState(EngineState.Running, $"Verified: {r.TargetOk}/{r.TargetCount} sites open", "Verified");
+                        case CheckResult.Works:
+                            SetState(EngineState.Off, "No blocking detected on this network", "NoBlocking");
+                            ResetRecovery();
                             return;
-                        }
-                        _log.Info("Remembered profile no longer works well here; re-testing.");
+                        case CheckResult.NoInternet:
+                            SetState(EngineState.Off, "No Internet connection; waiting for it to come back.", "WaitingInternet");
+                            ScheduleRetry(RetryKind.Check, "no Internet");
+                            return;
                     }
                     needTest = true;
                 }
+                else if (ProfileCatalog.Find(rec.ProfileId, _settings.CustomArgs) is { } p)
+                {
+                    // A start failure says nothing about the profile; StartProfileLocked schedules the retry.
+                    if (!await StartProfileLocked(p, $"remembered for this network ({reason})").ConfigureAwait(false)) return;
+                    switch (await _tester.CheckAsync(true, _settings.Sites, x => x.Score > 0 && x.Score >= rec.Score - 0.34, _shutdown.Token).ConfigureAwait(false))
+                    {
+                        case CheckResult.Works:
+                            SetState(EngineState.Running, $"Verified: {p.Name}", "Verified");
+                            MarkRunningHealthy();
+                            return;
+                        case CheckResult.NoInternet:
+                            // Keep protecting: when the Internet is back, it works at once. Only the check is repeated.
+                            if (await StartProfileLocked(p, "no Internet, keeping the profile").ConfigureAwait(false))
+                            {
+                                SetState(EngineState.Running, "No Internet connection; the profile keeps running.", "WaitingInternet");
+                                ScheduleRetry(RetryKind.Check, "no Internet");
+                            }
+                            return;
+                    }
+                    _log.Info("Remembered profile no longer works well here; re-testing.");
+                    // Give the test something to fall back to if the check above had to stop it.
+                    if (!_engine.IsRunning && !await StartProfileLocked(p, "kept until the test finishes").ConfigureAwait(false)) return;
+                    needTest = true;
+                }
+                else needTest = true;
             }
             else needTest = true;
+            expected = Volatile.Read(ref _retryGeneration);
         }
-        catch (OperationCanceledException) { return; }
         finally { _op.Release(); }
 
-        if (needTest) await RunTestAsync().ConfigureAwait(false);
+        // Automatic retries don't download anything to measure speed: a long outage must not use up data.
+        if (needTest) await RunTestAsync(expected, measureSpeed: generation == null).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------ test
 
     private Task StartTestInBackground()
     {
-        _testTask = Task.Run(RunTestAsync);
+        _testTask = Task.Run(() => RunTestAsync());
         return Task.CompletedTask;
     }
 
     private int _testRunning;
     public bool IsTesting => Volatile.Read(ref _testRunning) == 1;
 
-    private async Task RunTestAsync()
+    /// <param name="expectedGeneration">Set for automatic tests: skipped if a user command or newer retry came first.</param>
+    private async Task RunTestAsync(int? expectedGeneration = null, bool measureSpeed = true)
     {
         if (Interlocked.CompareExchange(ref _testRunning, 1, 0) != 0) return;
         try { await _op.WaitAsync(_shutdown.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) { Volatile.Write(ref _testRunning, 0); return; }
         var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        _restoreAfterCancel = false;
         _testCts = cts;
+        var previous = _engine.IsRunning ? _engine.Current : null; // brought back if the test is inconclusive
         try
         {
-            _network = NetworkFingerprint.GetCurrent(_salt);
+            if (!_settings.Enabled) return; // turned off while this was waiting its turn
+            if (expectedGeneration is { } g && g != Volatile.Read(ref _retryGeneration)) return;
+            _network = await ResolveNetworkAsync().ConfigureAwait(false);
 
             var foreign = _engine.FindForeignEngines();
             if (foreign.Count > 0)
@@ -218,17 +363,16 @@ public sealed class Controller : IDisposable
                     Progress = new TestProgress { Phase = "Failed", Message = msg, Code = "OtherEngine" },
                 });
                 SetState(EngineState.Error, msg, "OtherEngine");
+                ScheduleRetry(RetryKind.Check, "another GoodbyeDPI is running");
                 return;
             }
 
             SetState(EngineState.Testing, "Testing profiles…", "Testing");
-            _log.Info($"Starting automatic test on {(_network?.Label ?? "unknown network")}");
+            _log.Info($"Starting automatic test on {(_network?.Label ?? "unknown network")} (priority: {_settings.Priority})");
 
-            var profiles = ProfileCatalog.BuiltIn.ToList();
-            var custom = ProfileCatalog.Find(ProfileCatalog.CustomId, _settings.CustomArgs);
-            if (custom != null) profiles.Add(custom);
-
-            var report = await _tester.RunAsync(profiles, _settings.Sites,
+            var request = new TestRequest(_settings.Sites, _settings.Priority, _network?.Hash,
+                ProfileCatalog.Find(ProfileCatalog.CustomId, _settings.CustomArgs), measureSpeed);
+            var report = await _tester.RunAsync(request,
                 p => Push(new PipeMessage { Kind = MessageKind.Event, Event = EventType.TestProgress, Progress = p }),
                 cts.Token).ConfigureAwait(false);
 
@@ -249,17 +393,36 @@ public sealed class Controller : IDisposable
                 case TestOutcome.Found:
                     Remember(report.Best!.Id, report.Score);
                     if (await StartProfileLocked(report.Best!, "test winner").ConfigureAwait(false))
+                    {
                         SetState(EngineState.Running, report.Message, "Found");
+                        MarkRunningHealthy();
+                    }
                     break;
                 case TestOutcome.NoBlocking:
                     Remember("", 1);
                     SetState(EngineState.Off, report.Message, "NoBlocking");
+                    ResetRecovery();
                     break;
                 case TestOutcome.Cancelled:
-                    SetState(EngineState.Off, report.Message, "Cancelled");
+                    // Other commands cancel a test too, but they set the right state themselves right after this.
+                    if (!_restoreAfterCancel || !await RestoreAsync(previous, "Cancelled", report.Message).ConfigureAwait(false))
+                        SetState(EngineState.Off, report.Message, "Cancelled");
+                    else MarkRunningHealthy();
                     break;
-                default:
-                    SetState(EngineState.Error, report.Message, report.Outcome.ToString());
+                case TestOutcome.AllFailed:
+                    // Every profile was tried on a working connection: stay off, as promised, but look again later.
+                    SetState(EngineState.Error, report.Message, "AllFailed");
+                    ScheduleRetry(RetryKind.Test, "no profile worked");
+                    break;
+                case TestOutcome.NoInternet:
+                    if (!await RestoreAsync(previous, "WaitingInternet", report.Message).ConfigureAwait(false))
+                        SetState(EngineState.Error, report.Message, "NoInternet");
+                    ScheduleRetry(RetryKind.Check, "no Internet");
+                    break;
+                default: // TimeLimit, EngineBroken: inconclusive
+                    if (!await RestoreAsync(previous, "KeptProfile", report.Message).ConfigureAwait(false))
+                        SetState(EngineState.Error, report.Message, report.Outcome.ToString());
+                    ScheduleRetry(RetryKind.Test, report.Outcome.ToString());
                     break;
             }
         }
@@ -269,6 +432,7 @@ public sealed class Controller : IDisposable
             _engine.Stop();
             _log.Error($"Test failed: {ex}");
             SetState(EngineState.Error, "Test failed: " + ex.Message, "TestError");
+            ScheduleRetry(RetryKind.Start, "the test failed");
         }
         finally
         {
@@ -282,8 +446,26 @@ public sealed class Controller : IDisposable
     private void Remember(string profileId, double score)
     {
         if (_network == null) return;
-        _memory.Networks[_network.Hash] = new NetworkRecord { ProfileId = profileId, Score = score, TestedUtc = DateTime.UtcNow };
+        _memory.Networks[_network.Hash] = new NetworkRecord
+        {
+            ProfileId = profileId, Score = score, TestedUtc = DateTime.UtcNow,
+            Partial = _network.Partial.Length > 0 ? _network.Partial : null,
+        };
+        SaveMemory();
+    }
+
+    private void SaveMemory()
+    {
         try { _store.SaveNetworks(_memory); } catch (Exception ex) { _log.Warn($"Saving network memory: {ex.Message}"); }
+    }
+
+    /// <summary>Starts the profile that ran before an inconclusive test again. False if there was none or it didn't start.</summary>
+    private async Task<bool> RestoreAsync(EngineProfile? previous, string code, string message)
+    {
+        if (previous == null || !_settings.Enabled) return false;
+        if (!await StartProfileLocked(previous, "running before the test").ConfigureAwait(false)) return false;
+        SetState(EngineState.Running, message, code);
+        return true;
     }
 
     // ------------------------------------------------------------------ engine
@@ -308,7 +490,8 @@ public sealed class Controller : IDisposable
         await _op.WaitAsync(_shutdown.Token).ConfigureAwait(false);
         try
         {
-            _network = NetworkFingerprint.GetCurrent(_salt);
+            if (!_settings.Enabled) return; // turned off in the meantime
+            _network = await ResolveNetworkAsync().ConfigureAwait(false);
             if (!_engineInstalled) { SetState(EngineState.Error, "GoodbyeDPI files are missing or invalid. Reinstall PassDPI.", "EngineMissing"); return; }
             var p = SavedProfile(out var noBlocking);
             if (noBlocking) { _engine.Stop(); SetState(EngineState.Off, "No blocking detected on this network", "NoBlocking"); return; }
@@ -317,9 +500,16 @@ public sealed class Controller : IDisposable
                 SetState(EngineState.Running, $"Connected: {p.Name}", "Connected");
         }
         catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _log.Error($"Connect: {ex}");
+            SetState(EngineState.Error, "Unexpected error: " + ex.Message, "StartFailed");
+            ScheduleRetry(RetryKind.Start, "unexpected error");
+        }
         finally { _op.Release(); }
     }
 
+    /// <summary>Starts a profile and updates the state. On failure it also schedules a retry.</summary>
     private async Task<bool> StartProfileLocked(EngineProfile p, string why)
     {
         // Already running exactly this profile: don't restart it (a restart drops live connections).
@@ -335,10 +525,13 @@ public sealed class Controller : IDisposable
         {
             _log.Info($"Applied {p.Name} — {why}");
             if (_settings.LastProfileId != p.Id) { _settings.LastProfileId = p.Id; Save(); }
-            _crashCount = why.StartsWith("crash", StringComparison.Ordinal) ? _crashCount : 0;
             SetState(EngineState.Running, $"Active: {p.Name}", "Active");
         }
-        else SetState(EngineState.Error, $"GoodbyeDPI failed to start with {p.Name}. See the log.", "StartFailed");
+        else
+        {
+            SetState(EngineState.Error, $"GoodbyeDPI failed to start with {p.Name}. See the log.", "StartFailed");
+            ScheduleRetry(RetryKind.Start, "the engine didn't start");
+        }
         return ok;
     }
 
@@ -347,17 +540,12 @@ public sealed class Controller : IDisposable
         // Engine stops during tests are expected; and only restart if the user wants it on.
         if (_state == EngineState.Testing || !_settings.Enabled || _shutdown.IsCancellationRequested) return;
 
-        if (DateTime.UtcNow - _lastStartUtc > TimeSpan.FromMinutes(5)) _crashCount = 0;
+        // Only a long enough run resets the count, so a crash loop really slows down (to one try per minute).
+        if (DateTime.UtcNow - _lastStartUtc > Recovery.StableRun) _crashCount = 0;
         _crashCount++;
-        if (_crashCount > 5)
-        {
-            SetState(EngineState.Error, "GoodbyeDPI keeps crashing; stopped retrying. Run the test again.", "CrashGiveUp");
-            return;
-        }
-        var delay = TimeSpan.FromSeconds(Math.Min(60, Math.Pow(2, _crashCount)));
+        var delay = Recovery.CrashDelay(_crashCount);
         SetState(EngineState.Starting, $"Engine crashed (code {exitCode}); restarting in {delay.TotalSeconds:0}s", "CrashRestart");
-        _restartTimer?.Dispose();
-        _restartTimer = new Timer(_ => _ = EnsureForCurrentNetworkAsync("crash restart"), null, delay, Timeout.InfiniteTimeSpan);
+        ScheduleRetry(RetryKind.Start, $"engine crash {_crashCount} in a row", delay);
     }
 
     // ------------------------------------------------------------------ commands
@@ -384,10 +572,12 @@ public sealed class Controller : IDisposable
                     _settings.Enabled = true;
                     _settings.ManualProfileId = null;
                     Save();
+                    UserTookOver();
                     await StartTestInBackground().ConfigureAwait(false);
                     break;
 
                 case Command.CancelTest:
+                    _restoreAfterCancel = true; // bring back what ran before the test
                     _testCts?.Cancel();
                     break;
 
@@ -398,6 +588,7 @@ public sealed class Controller : IDisposable
                     _settings.Enabled = true;
                     _settings.ManualProfileId = req.ProfileId; // null = automatic
                     Save();
+                    UserTookOver();
                     _ = Task.Run(() => EnsureForCurrentNetworkAsync("user request"));
                     break;
 
@@ -405,12 +596,14 @@ public sealed class Controller : IDisposable
                     _testCts?.Cancel();
                     _settings.Enabled = true;
                     Save();
+                    UserTookOver();
                     _ = Task.Run(ConnectSavedAsync);
                     break;
 
                 case Command.Stop:
                     _settings.Enabled = false;
                     Save();
+                    UserTookOver();
                     _testCts?.Cancel();
                     await _op.WaitAsync().ConfigureAwait(false);
                     try { _engine.Stop(); SetState(EngineState.Off, "Turned off", "Disabled"); }
@@ -421,6 +614,13 @@ public sealed class Controller : IDisposable
                     if (req.Flag == null) return Fail(resp, "missing flag");
                     ServiceControl.SetAutoStart(AppPaths.ServiceName, req.Flag.Value);
                     _log.Info($"Start with Windows: {(req.Flag.Value ? "on (Automatic)" : "off (Manual)")}");
+                    break;
+
+                case Command.SetPriority:
+                    if (req.Priority == null) return Fail(resp, "missing priority");
+                    _settings.Priority = req.Priority.Value; // used by the next test
+                    Save();
+                    _log.Info($"Test priority: {_settings.Priority}");
                     break;
 
                 case Command.SetTestSites:
@@ -531,6 +731,7 @@ public sealed class Controller : IDisposable
                 State = _state,
                 Enabled = _settings.Enabled,
                 AutoStart = auto,
+                Priority = _settings.Priority,
                 EngineInstalled = _engineInstalled,
                 ActiveProfileId = active?.Id,
                 ActiveProfileName = active?.Name,

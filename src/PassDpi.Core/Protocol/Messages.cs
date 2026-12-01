@@ -27,6 +27,17 @@ public enum Command
     SetCustomArgs,  // CustomArgs (validated against the GoodbyeDPI flag whitelist)
     Uninstall,
     Connect,        // start the saved profile right away, no test (manual > this network's memory > last used)
+    SetPriority,    // Priority
+}
+
+/// <summary>What the automatic test optimizes for.</summary>
+[JsonConverter(typeof(StrictEnumConverter<TestPriority>))]
+public enum TestPriority
+{
+    /// <summary>Lightest profile that works: stop at the first suitable one; ties go to the smaller speed loss.</summary>
+    Speed,
+    /// <summary>Most reliable profile: try them all with more rounds; ties go to the steadier one.</summary>
+    Compatibility,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<MessageKind>))]
@@ -50,6 +61,7 @@ public sealed class PipeMessage
     public bool? Flag { get; set; }
     public List<TestSite>? Sites { get; set; }
     public string? CustomArgs { get; set; }
+    public TestPriority? Priority { get; set; }
 
     // Response
     public bool Ok { get; set; }
@@ -82,6 +94,7 @@ public sealed class ServiceStatus
     public EngineState State { get; set; }
     public bool Enabled { get; set; }
     public bool AutoStart { get; set; }
+    public TestPriority Priority { get; set; }
     public bool EngineInstalled { get; set; }
     public string? ActiveProfileId { get; set; }
     public string? ActiveProfileName { get; set; }
@@ -111,7 +124,9 @@ public sealed class TestProgress
     public double? Score { get; set; }
     public int? Ok { get; set; }
     public int? Count { get; set; }
+    /// <summary>Estimated seconds until the test ends (never more than the time limit allows).</summary>
+    public int? EtaSeconds { get; set; }
     public string? Message { get; set; }
-    /// <summary>For Done/Failed/Cancelled: Found, NoBlocking, AllFailed, NoInternet, EngineBroken, Cancelled.</summary>
+    /// <summary>For Done/Failed/Cancelled: Found, NoBlocking, AllFailed, TimeLimit, NoInternet, EngineBroken, Cancelled.</summary>
     public string? Code { get; set; }
 }

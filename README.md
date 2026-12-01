@@ -20,7 +20,7 @@ remembers it per network. After that, **Connect** starts the saved profile right
 - A small window, no tray icon. Closing it exits the app completely.
 - Per-network memory: switch Wi-Fi and the right profile is applied (and quickly verified) automatically.
 - Turkish and English, dark and light theme.
-- No telemetry. The only network traffic is to your test sites and the one-time engine download from GitHub.
+- No telemetry. See [Network traffic](#network-traffic) for every connection it makes.
 
 ## How it works
 
@@ -33,22 +33,65 @@ PassDPI.exe (UI, standard user)  ──named pipe──►  PassDPI service (Loc
 
 **Automatic test.** First PassDPI measures your test sites with the engine off. If the control
 sites fail, the problem is your Internet connection, not DPI. If everything already opens, nothing
-is blocked. Otherwise it tries each profile in turn: start GoodbyeDPI → wait → open HTTPS
-connections to the test sites → stop. It stops as soon as a profile opens every site.
+is blocked. Otherwise it tries 10 base modes from **lightest to heaviest**: start GoodbyeDPI → poll
+until it is ready → open HTTPS connections to all test sites in parallel, several times → stop.
+The engine-off measurement is reused for 5 minutes.
 
-A site counts as open only if the TLS handshake succeeds with a certificate valid for that host,
-so ISP block pages and poisoned DNS answers count as failures. If no profile helps, the engine stays
-**off** and your connection is left exactly as it was.
+- **Ranking:** a profile that breaks sites which work without the engine loses to one that doesn't.
+  Then the share of blocked sites opened decides, then a clearly smaller slowdown.
+- **Speed** priority (default, up to 30 s) stops at the first profile that opens every site and breaks
+  none. If that profile looks more than 20% slower than the baseline, it tries up to two more.
+  **Compatibility** priority (up to 60 s) tries every profile that fits in the time with more rounds,
+  and prefers the steadier one. When time runs out, the best result so far is used.
+- **DNS redirection** is added only if DNS poisoning is detected, by comparing normal DNS answers with
+  DNS-over-HTTPS. Cloudflare is used if its plain DNS answers are clean, otherwise Yandex on port 1253
+  (from GoodbyeDPI's own `2_any_country_dnsredir.cmd`). If the check can't decide and sites are still
+  blocked, redirection is tried last.
+- **The QUIC block (`-q`)** is added only if a site that opened and advertises HTTP/3 doesn't answer
+  over QUIC while a control site does.
 
-**Profiles** come from the official GoodbyeDPI README: modesets `-9`, `-5`…`-8` (modern) and
-`-1`…`-4` (legacy). Each one is also tried with DNS redirection: Cloudflare DNS first, because it
-is the fastest, then Yandex DNS on port 1253 as in GoodbyeDPI's own `2_any_country_dnsredir.cmd`,
-which still works where the ISP hijacks port 53. That makes 27 profiles, tested
-from most to least likely to work.
+A site counts as open only if the TLS handshake succeeds with a certificate valid for that host and
+the response starts arriving, so ISP block pages count as failures. If no profile helps, the engine
+stays **off** and your connection is left exactly as it was.
 
-**Network memory.** Results are stored per network. The network key is a salted SHA-256 of the
-Wi-Fi SSID, default gateway IP and gateway MAC. SSIDs are never stored in plain text and nothing
-is sent anywhere.
+**What the modes do** (from the GoodbyeDPI 0.2.3rc3 README and source). Every mode passes outgoing
+port 80/443 packets with the ACK flag through user space, including the empty ACKs sent while
+downloading. `--max-payload` only skips most large data packets. In test order:
+
+| Modes | On top of that |
+|---|---|
+| Light (`--native-frag` / `--reverse-frag`) | Split the TLS ClientHello; no fake packets |
+| `-4` | Also process all uploaded data (no `--max-payload`) |
+| `-5`, `-6`, `-7`, `-8` | Send fake packets, which can break some sites |
+| `-3`, `-2`, `-1` | Like `-4`, and shrink the TCP window, which slows connection setup |
+| `-9` | `-8` plus the QUIC block; only used when the QUIC block is needed |
+
+**Network memory.** Results are stored per network. On a known network the saved profile is applied
+first and checked once, or twice if the first check fails. A full test runs only if both fail. The
+network key is a salted SHA-256 of the Wi-Fi SSID, default gateway IP and gateway MAC. SSIDs are never
+stored in plain text, and this data never leaves your PC.
+
+**Automatic recovery.** An Internet outage isn't treated as a broken profile: the saved profile keeps
+running and is checked again after 5 s, then less often (at most every minute). If the engine crashes
+or can't start, PassDPI keeps retrying, at most once a minute. After an inconclusive test, the profile
+that ran before it is started again. If every profile fails, the engine stays off and PassDPI tries
+again after 1, 5 and 15 minutes, then every 30. Automatic retries never run the speed check, and no
+retry timer runs while everything works.
+
+### Network traffic
+
+PassDPI connects only to:
+
+- **your test sites**: during tests and when checking a saved profile (HTTPS, plus a QUIC packet if needed);
+- **GitHub**: once, to download the engine;
+- **Cloudflare DNS** (`1.1.1.1`) during a test: the *names of your test sites* are looked up over
+  DNS-over-HTTPS and plain DNS, to detect DNS poisoning. If Cloudflare's DNS-over-HTTPS doesn't answer,
+  **Google** (`8.8.8.8`) is asked instead;
+- **`speed.cloudflare.com`** during a test: short downloads, at most 4 × 5 MB, to compare speed. If the
+  server refuses (for example with HTTP 429), PassDPI makes no more downloads until the time it gives
+  has passed.
+
+When a DNS-redirecting profile is active, your DNS queries go to that DNS provider.
 
 ## Install
 
@@ -74,6 +117,7 @@ Later you can open PassDPI from the Start menu.
 - **Start with Windows.** Switches the service between Automatic and Manual start. When it is
   Manual, opening the app starts the service without asking for admin rights. Only the installing
   user is allowed to start it.
+- **Test priority.** Speed or Compatibility; see *Automatic test* above. Used from the next test on.
 - **Manual mode.** Pin any built-in profile on the *Profiles* tab, or go back to automatic.
 - **Custom arguments.** Optional. Only flags documented in the GoodbyeDPI README are accepted, with
   validated values. Flags that take file paths (such as `--blacklist`) are rejected.

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Developer tool, not shipped: measures what each profile costs, through the installed service. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PassDpi.Bench</RootNamespace>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PassDpi.Core\PassDpi.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using PassDpi.Core;
+using PassDpi.Core.Native;
 
 namespace PassDpi.Engine;
 
@@ -9,6 +10,11 @@ namespace PassDpi.Engine;
 /// </summary>
 public sealed class EngineRunner : IDisposable
 {
+    private const string WinDivertService = "WinDivert";
+    private const uint ServiceRunning = 4;
+    private static readonly TimeSpan MaxStartWait = TimeSpan.FromSeconds(2.5);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
+
     private readonly string _engineDir;
     private readonly ILog _log;
     private readonly object _gate = new();
@@ -62,34 +68,81 @@ public sealed class EngineRunner : IDisposable
         p.ErrorDataReceived += (_, e) => OnOutput(e.Data, ready);
         p.Exited += (_, _) => OnExited(p, ready);
 
-        lock (_gate)
+        int pid;
+        try
         {
-            _stopping = false;
-            p.Start();
-            try { _job.Assign(p.Handle); }
-            catch (Exception ex) { _log.Warn($"Could not assign engine to job object: {ex.Message}"); }
-            _proc = p;
-            Current = profile;
+            lock (_gate)
+            {
+                _stopping = false;
+                p.Start();
+                try { _job.Assign(p.Handle); }
+                catch (Exception ex) { _log.Warn($"Could not assign engine to job object: {ex.Message}"); }
+                pid = p.Id;
+                _proc = p;
+                Current = profile;
+                p.BeginOutputReadLine();
+                p.BeginErrorReadLine();
+            }
         }
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        _log.Info($"Engine started (pid {p.Id}): {profile.Name} [{profile.ArgsText}]");
+        catch (Exception ex)
+        {
+            // For example, antivirus blocked or locked the file. Report "didn't start" so the caller retries.
+            _log.Error($"Could not start the engine: {ex.Message}");
+            Stop();
+            return false;
+        }
+        _log.Info($"Engine started (pid {pid}): {profile.Name} [{profile.ArgsText}]");
 
-        // goodbyedpi's stdout may be block-buffered when redirected, so the "Filter activated"
-        // line can arrive late; treat "still alive after the grace period" as started too.
-        var grace = Task.Delay(TimeSpan.FromSeconds(2.5), ct);
-        await Task.WhenAny(ready.Task, grace).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        // goodbyedpi's stdout is block-buffered when redirected, so "Filter activated" never arrives in time.
+        // Poll for the state it reaches right after that line instead. Measured: the bypass works 30-90 ms after
+        // launch; the old fixed wait was 2.5 s, which stays as the upper limit.
+        var waited = Stopwatch.StartNew();
+        var lastCpu = TimeSpan.MinValue;
+        var calm = 0;
+        while (waited.Elapsed < MaxStartWait && !ready.Task.IsCompleted)
+        {
+            await Task.WhenAny(ready.Task, Task.Delay(PollInterval, ct)).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!IsWaitingForPackets(p, out var cpu)) { calm = 0; lastCpu = cpu; continue; }
+            calm = cpu == lastCpu ? calm + 1 : 0;
+            lastCpu = cpu;
+            if (calm >= 2) break; // idle over three polls in a row
+        }
 
         lock (_gate)
         {
+            // Order matters: once the process is no longer ours, it may already be disposed.
             if (_proc != p || p.HasExited)
             {
                 _log.Warn($"Engine exited during startup (code {SafeExit(p)}).");
                 return false;
             }
         }
+        _log.Info($"Engine ready after {waited.ElapsedMilliseconds} ms.");
         return true;
+    }
+
+    /// <summary>
+    /// The engine has loaded WinDivert.dll, the driver is running, and the main thread is blocked waiting, which is
+    /// where goodbyedpi sits once its filters are open. (Waiting for the driver to load doesn't count: it isn't running yet.)
+    /// </summary>
+    private static bool IsWaitingForPackets(Process p, out TimeSpan cpu)
+    {
+        cpu = TimeSpan.Zero;
+        try
+        {
+            p.Refresh();
+            cpu = p.TotalProcessorTime;
+            if (ServiceControl.GetState(WinDivertService) != ServiceRunning) return false;
+            if (!p.Modules.Cast<ProcessModule>().Any(m => string.Equals(m.ModuleName, "WinDivert.dll", StringComparison.OrdinalIgnoreCase)))
+                return false;
+            var main = p.Threads.Cast<ProcessThread>().MinBy(t => t.StartTime);
+            return main?.ThreadState == System.Diagnostics.ThreadState.Wait;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return false; // still starting, or already gone (the caller checks for that)
+        }
     }
 
     private void OnOutput(string? line, TaskCompletionSource ready)

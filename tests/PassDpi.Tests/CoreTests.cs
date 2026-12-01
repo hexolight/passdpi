@@ -93,6 +93,26 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Unreadable_gateway_mac_does_not_make_a_known_network_look_new()
+    {
+        var full = new NetworkIdentity("FULL", "Home", "PART", Complete: true);
+        var noMac = new NetworkIdentity("OTHER", "Home", "PART", Complete: false);
+        var mem = new NetworkMemoryFile();
+
+        Assert.Equal("FULL", NetworkFingerprint.Stabilize(noMac, full, mem).Hash);  // same as the current network
+        Assert.Equal("OTHER", NetworkFingerprint.Stabilize(noMac, null, mem).Hash); // really unknown
+
+        mem.Networks["OLD"] = new NetworkRecord { Partial = "PART", TestedUtc = DateTime.UtcNow.AddDays(-2) };
+        mem.Networks["NEW"] = new NetworkRecord { Partial = "PART", TestedUtc = DateTime.UtcNow };
+        mem.Networks["ELSEWHERE"] = new NetworkRecord { Partial = "X", TestedUtc = DateTime.UtcNow.AddDays(1) };
+        mem.Networks["LEGACY"] = new NetworkRecord { TestedUtc = DateTime.UtcNow.AddDays(1) };
+        Assert.Equal("NEW", NetworkFingerprint.Stabilize(noMac, null, mem).Hash);
+
+        // With a readable MAC, a different router with the same address is still a different network.
+        Assert.Equal("OTHER", NetworkFingerprint.Stabilize(noMac with { Complete = true }, full, mem).Hash);
+    }
+
+    [Fact]
     public void Store_roundtrip_and_revalidates_sites()
     {
         var dir = Path.Combine(Path.GetTempPath(), "passdpi-set-" + Guid.NewGuid());
@@ -166,8 +186,20 @@ public class ProbeScoreTests
         var m5 = Measured(wattpad: false, cloudflareControl: true);
         Assert.False(ProfileTester.IsClean(m9, Healthy));
         Assert.True(ProfileTester.IsClean(m5, Healthy));
-        Assert.True(ProfileTester.IsBetter(m5, true, m9, false));
-        Assert.False(ProfileTester.IsBetter(m9, false, m5, true));
+        Assert.True(ProfileTester.IsBetter(Cand(m5, true), Cand(m9, false), TestPriority.Speed));
+        Assert.False(ProfileTester.IsBetter(Cand(m9, false), Cand(m5, true), TestPriority.Speed));
+    }
+
+    private static Candidate Cand(ProbeResult r, bool clean, double loss = 0) =>
+        new(PassDpi.Engine.ProfileCatalog.Find("m5", null)!, r, clean, loss);
+
+    [Fact]
+    public void Ties_go_to_a_clearly_smaller_slowdown_otherwise_the_lighter_one_stays()
+    {
+        var r = Measured(false, true);
+        Assert.True(ProfileTester.IsBetter(Cand(r, true, 5), Cand(r, true, 30), TestPriority.Speed));
+        Assert.False(ProfileTester.IsBetter(Cand(r, true, 5), Cand(r, true, 12), TestPriority.Speed)); // within noise
+        Assert.True(ProfileTester.IsBetter(Cand(Measured(true, true), true, 50), Cand(r, true, 0), TestPriority.Speed)); // more sites first
     }
 
     [Fact]
@@ -175,7 +207,7 @@ public class ProbeScoreTests
     {
         var useless = new ProbeResult(Measured(false, true).Sites.Select(s => s.IsControl ? s : s with { Ok = false, OkRounds = 0 }).ToList());
         var m9 = Measured(true, false);
-        Assert.True(ProfileTester.IsBetter(m9, false, useless, true));
+        Assert.True(ProfileTester.IsBetter(Cand(m9, false), Cand(useless, true), TestPriority.Speed));
     }
 
     [Fact]

@@ -7,7 +7,12 @@ namespace PassDpi.Probe;
 
 /// <param name="Ok">Opened in every round; a site that only opens sometimes is not "working".</param>
 /// <param name="OkRounds">How many of <paramref name="Rounds"/> rounds succeeded.</param>
-public sealed record SiteResult(string Url, bool IsControl, bool Ok, int Millis, string? Error, int OkRounds = 0, int Rounds = 1);
+/// <param name="H3">The site advertises HTTP/3 (Alt-Svc header), so browsers will try QUIC.</param>
+public sealed record SiteResult(string Url, bool IsControl, bool Ok, int Millis, string? Error,
+    int OkRounds = 0, int Rounds = 1, bool H3 = false)
+{
+    public string Host => new Uri(Url).Host;
+}
 
 public sealed record ProbeResult(IReadOnlyList<SiteResult> Sites)
 {
@@ -16,15 +21,59 @@ public sealed record ProbeResult(IReadOnlyList<SiteResult> Sites)
     public int TargetOk => Sites.Count(s => !s.IsControl && s.Ok);
     /// <summary>Share of blocked-site candidates that opened. 0 if the control sites failed (we broke the connection).</summary>
     public double Score => !ControlOk || TargetCount == 0 ? 0 : (double)TargetOk / TargetCount;
-    public double AvgMillis => Sites.Where(s => s.Ok).Select(s => (double)s.Millis).DefaultIfEmpty(9999).Average();
+    /// <summary>Share of all single attempts (every site, every round) that worked.</summary>
+    public double Stability => Sites.Count == 0 ? 0 : (double)Sites.Sum(s => s.OkRounds) / Sites.Sum(s => s.Rounds);
+
+    /// <summary>Combines rounds over the same site list; a site is Ok only if every round worked.</summary>
+    public static ProbeResult Merge(IReadOnlyList<ProbeResult> rounds)
+    {
+        if (rounds.Count == 1) return rounds[0];
+        var merged = new List<SiteResult>();
+        for (var i = 0; i < rounds[0].Sites.Count; i++)
+        {
+            var per = rounds.Select(r => r.Sites[i]).ToList();
+            var ok = per.Where(x => x.Ok).ToList();
+            merged.Add(new SiteResult(per[0].Url, per[0].IsControl, ok.Count == per.Count,
+                (int)(ok.Count > 0 ? ok : per).Average(x => x.Millis),
+                per.FirstOrDefault(x => !x.Ok)?.Error, ok.Count, per.Count, per.Any(x => x.H3)));
+        }
+        return new ProbeResult(merged);
+    }
 }
 
 /// <summary>
-/// Opens HTTPS connections to the test sites. A site counts as reachable when the TLS
-/// handshake completes with a certificate valid for that host and any HTTP response arrives.
+/// Opens HTTPS connections to the test sites, all in parallel. A site counts as reachable when the TLS handshake
+/// completes with a certificate valid for that host and the response headers arrive; bodies are never downloaded.
 /// </summary>
 public static partial class SiteProber
 {
+    /// <summary>
+    /// The one HttpClient used for everything. Connections are never reused ("Connection: close" and zero pool
+    /// lifetime), so a result can't come from a connection opened under the previous profile.
+    /// </summary>
+    public static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var http = new HttpClient(new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.Zero,
+            PooledConnectionIdleTimeout = TimeSpan.Zero,
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            UseProxy = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            ConnectTimeout = TimeSpan.FromSeconds(3),
+        })
+        {
+            Timeout = Timeout.InfiniteTimeSpan, // every request has its own, shorter time limit
+            DefaultRequestVersion = HttpVersion.Version11,
+        };
+        http.DefaultRequestHeaders.ConnectionClose = true;
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PassDPI-Probe");
+        return http;
+    }
+
     [LibraryImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DnsFlushResolverCacheNative();
@@ -35,69 +84,30 @@ public static partial class SiteProber
         try { DnsFlushResolverCacheNative(); } catch { /* best effort */ }
     }
 
-    /// <summary>
-    /// Probes every site <paramref name="rounds"/> times (fresh connections each round). Some profiles open a
-    /// site only intermittently, which users feel as random disconnects, so a site is Ok only if every round worked.
-    /// </summary>
-    public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct, int rounds)
-    {
-        if (rounds <= 1) return await ProbeAsync(sites, timeout, ct).ConfigureAwait(false);
-        var all = new List<ProbeResult>();
-        for (var i = 0; i < rounds; i++)
-            all.Add(await ProbeAsync(sites, timeout, ct).ConfigureAwait(false));
+    /// <summary>One round: every site once, in parallel.</summary>
+    public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct) =>
+        new(await Task.WhenAll(sites.Select(s => ProbeOne(s, timeout, ct))).ConfigureAwait(false));
 
-        var merged = new List<SiteResult>();
-        for (var s = 0; s < sites.Count; s++)
-        {
-            var per = all.Select(r => r.Sites[s]).ToList();
-            var ok = per.Where(x => x.Ok).ToList();
-            merged.Add(new SiteResult(per[0].Url, per[0].IsControl, ok.Count == rounds,
-                ok.Count > 0 ? (int)ok.Average(x => x.Millis) : per.Max(x => x.Millis),
-                per.FirstOrDefault(x => !x.Ok)?.Error, ok.Count, rounds));
-        }
-        return new ProbeResult(merged);
-    }
-
-    public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct)
-    {
-        // Fresh handler per round: no pooled connections or cached TLS sessions from a previous profile.
-        using var handler = new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.Zero,
-            PooledConnectionIdleTimeout = TimeSpan.Zero,
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = false,
-            AutomaticDecompression = DecompressionMethods.None,
-            ConnectTimeout = timeout,
-        };
-        using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PassDPI-Probe");
-        http.DefaultRequestVersion = HttpVersion.Version11;
-
-        var tasks = sites.Select(s => ProbeOne(http, s, timeout, ct)).ToArray();
-        return new ProbeResult(await Task.WhenAll(tasks).ConfigureAwait(false));
-    }
-
-    private static async Task<SiteResult> ProbeOne(HttpClient http, TestSite site, TimeSpan timeout, CancellationToken ct)
+    private static async Task<SiteResult> ProbeOne(TestSite site, TimeSpan timeout, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
         var sw = Stopwatch.StartNew();
+        SiteResult Failed(string error) => new(site.Url, site.IsControl, false, (int)sw.ElapsedMilliseconds, error, 0, 1);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, site.Url);
-            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-            return new SiteResult(site.Url, site.IsControl, true, (int)sw.ElapsedMilliseconds, null, 1, 1);
+            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            var h3 = resp.Headers.TryGetValues("Alt-Svc", out var alt) && alt.Any(v => v.Contains("h3=", StringComparison.Ordinal));
+            return new SiteResult(site.Url, site.IsControl, true, (int)sw.ElapsedMilliseconds, null, 1, 1, h3);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new SiteResult(site.Url, site.IsControl, false, (int)sw.ElapsedMilliseconds, "timeout", 0, 1);
+            return Failed("timeout");
         }
         catch (HttpRequestException ex)
         {
-            var msg = ex.InnerException?.GetType().Name ?? ex.HttpRequestError.ToString();
-            return new SiteResult(site.Url, site.IsControl, false, (int)sw.ElapsedMilliseconds, msg, 0, 1);
+            return Failed(ex.InnerException?.GetType().Name ?? ex.HttpRequestError.ToString());
         }
     }
 }

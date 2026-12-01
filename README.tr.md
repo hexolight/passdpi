@@ -22,8 +22,7 @@ profili hemen başlatır.
   tamamen kapanır.
 - Ağ başına hafıza: Wi-Fi değişince doğru profil otomatik uygulanır ve hızlıca doğrulanır.
 - Türkçe ve İngilizce, koyu ve açık tema.
-- Telemetri yok. Tek ağ trafiği test sitelerine yapılan bağlantılar ve GitHub'dan bir kez yapılan
-  motor indirmesidir.
+- Telemetri yok. Yaptığı bütün bağlantılar [Ağ trafiği](#ağ-trafiği) bölümünde listelenmiştir.
 
 ## Nasıl çalışır
 
@@ -36,22 +35,65 @@ PassDPI.exe (arayüz, standart kullanıcı)  ──named pipe──►  PassDPI 
 
 **Otomatik test.** PassDPI önce motor kapalıyken test sitelerini ölçer. Kontrol siteleri
 açılmıyorsa sorun DPI değil internet bağlantısıdır. Her şey zaten açılıyorsa engel yoktur.
-Aksi halde her profili sırayla dener: GoodbyeDPI'ı başlat → bekle → test sitelerine HTTPS
-bağlantısı aç → durdur. Bütün siteleri açan ilk profilde test durur.
+Aksi halde 10 temel modu **en hafiften en ağıra** dener: GoodbyeDPI'ı başlat → hazır olana kadar
+yokla → bütün test sitelerine aynı anda, birkaç tur HTTPS bağlantısı aç → durdur. Motor kapalı
+ölçümü 5 dakika boyunca tekrar kullanılır.
+
+- **Sıralama:** Motor kapalıyken açılan siteleri bozan profil, bozmayana karşı kaybeder. Sonra
+  engelli sitelerin açılma oranına, o da eşitse belirgin biçimde daha az yavaşlatana bakılır.
+- **Hız** önceliği (varsayılan, en fazla 30 sn), her siteyi açan ve hiçbirini bozmayan ilk profilde
+  durur. O profil motor kapalıya göre %20'den fazla yavaş görünüyorsa en fazla iki aday daha dener.
+  **Uyumluluk** önceliği (en fazla 60 sn), süre yettiğince bütün profilleri daha çok turla dener ve
+  daha kararlı olanı tercih eder. Süre dolarsa o ana kadarki en iyi sonuç kullanılır.
+- **DNS yönlendirmesi** yalnızca DNS zehirlenmesi tespit edilirse eklenir. Bunun için normal DNS
+  cevapları, DNS-over-HTTPS cevaplarıyla karşılaştırılır. Cloudflare'in düz DNS cevapları temizse
+  Cloudflare, değilse 1253 portunda Yandex kullanılır (GoodbyeDPI'ın `2_any_country_dnsredir.cmd`
+  dosyasındaki gibi). Kontrol karar veremezse ve hâlâ engelli site varsa yönlendirme en son denenir.
+- **QUIC engeli (`-q`)** yalnızca açılan ve HTTP/3 desteklediğini bildiren bir site QUIC ile yanıt
+  vermezken bir kontrol sitesi yanıt veriyorsa eklenir.
 
 Bir sitenin "açıldı" sayılması için TLS el sıkışmasının o alan adına ait geçerli bir sertifikayla
-tamamlanması gerekir. Bu yüzden ISS uyarı sayfaları ve zehirlenmiş DNS cevapları başarısız sayılır.
+tamamlanması ve yanıtın gelmeye başlaması gerekir. Bu yüzden ISS uyarı sayfaları başarısız sayılır.
 Hiçbir profil işe yaramazsa motor **kapalı** bırakılır ve bağlantınız olduğu gibi kalır.
 
-**Profiller** resmi GoodbyeDPI README'sinden alınmıştır: `-9`, `-5`…`-8` (modern) ve `-1`…`-4`
-(eski) modları. Her mod ayrıca DNS yönlendirmesiyle de denenir: önce en hızlısı olan Cloudflare
-DNS, sonra GoodbyeDPI'ın kendi `2_any_country_dnsredir.cmd` dosyasındaki gibi 1253 portunda Yandex
-DNS. Yandex, ISS 53 portunu ele geçirdiğinde de çalışır.
-Toplam 27 profil vardır ve en olasıdan en az olasıya doğru test edilir.
+**Modlar ne yapar?** (GoodbyeDPI 0.2.3rc3 README'si ve kaynak kodundan.) Bütün modlar, 80/443
+portuna giden ACK bayraklı paketleri kullanıcı modunda işler; indirme sırasında gönderilen boş
+ACK'ler de buna dahildir. `--max-payload` yalnızca büyük veri paketlerinin çoğunu atlar. Test sırasıyla:
 
-**Ağ hafızası.** Sonuçlar ağ başına saklanır. Ağ anahtarı; Wi-Fi adı (SSID), ağ geçidi IP'si ve
-ağ geçidi MAC adresinin tuzlanmış SHA-256 özetidir. SSID'ler hiçbir zaman düz metin olarak
-saklanmaz ve hiçbir yere bir şey gönderilmez.
+| Modlar | Buna ek olarak |
+|---|---|
+| Hafif (`--native-frag` / `--reverse-frag`) | TLS ClientHello'yu böler; sahte paket göndermez |
+| `-4` | Yüklenen bütün veriyi de işler (`--max-payload` yok) |
+| `-5`, `-6`, `-7`, `-8` | Bazı siteleri bozabilen sahte paketler gönderir |
+| `-3`, `-2`, `-1` | `-4` gibidir, ayrıca TCP penceresini küçültür; bu, bağlantı kurmayı yavaşlatır |
+| `-9` | `-8` artı QUIC engeli; yalnızca QUIC engeli gerekiyorsa kullanılır |
+
+**Ağ hafızası.** Sonuçlar ağ başına saklanır. Bilinen bir ağda önce kayıtlı profil uygulanır ve bir
+kez, başarısız olursa bir kez daha kontrol edilir. Tam test ancak ikisi de başarısız olursa çalışır.
+Ağ anahtarı; Wi-Fi adı (SSID), ağ geçidi IP'si ve ağ geçidi MAC adresinin tuzlanmış SHA-256
+özetidir. SSID'ler hiçbir zaman düz metin olarak saklanmaz, bu veriler bilgisayarınızdan çıkmaz.
+
+**Otomatik kurtarma.** İnternet kesintisi profil arızası sayılmaz: kayıtlı profil çalışmaya devam eder
+ve 5 sn sonra, ardından giderek seyrekleşerek (en geç dakikada bir) yeniden kontrol edilir. Motor
+çökerse ya da başlatılamazsa PassDPI denemeyi bırakmaz, aralık en fazla bir dakikaya çıkar. Sonuçsuz
+kalan bir testten sonra, testten önce çalışan profil yeniden başlatılır. Hiçbir profil işe yaramazsa
+motor kapalı kalır; PassDPI 1, 5 ve 15 dakika sonra, ardından 30 dakikada bir yeniden dener. Otomatik
+denemelerde hız ölçümü yapılmaz; her şey yolundayken yeniden deneme zamanlayıcısı çalışmaz.
+
+### Ağ trafiği
+
+PassDPI yalnızca şunlara bağlanır:
+
+- **Test siteleriniz:** testlerde ve kayıtlı profil kontrol edilirken (HTTPS, gerekirse bir QUIC paketi).
+- **GitHub:** motoru indirmek için bir kez.
+- **Cloudflare DNS** (`1.1.1.1`), test sırasında: DNS zehirlenmesini tespit etmek için *test
+  sitelerinizin adları* DNS-over-HTTPS ve düz DNS ile sorulur. Cloudflare'in DNS-over-HTTPS'i yanıt
+  vermezse bunun yerine **Google**'a (`8.8.8.8`) sorulur.
+- **`speed.cloudflare.com`**, test sırasında: hız karşılaştırması için en fazla 4 × 5 MB'lık kısa
+  indirmeler. Sunucu reddederse (örneğin HTTP 429) PassDPI, sunucunun belirttiği süre dolana kadar
+  yeni indirme yapmaz.
+
+DNS yönlendiren bir profil açıkken DNS sorgularınız o DNS sağlayıcısına gider.
 
 ## Kurulum
 
@@ -78,6 +120,8 @@ Sonraki seferlerde PassDPI'ı Başlat menüsünden açabilirsiniz.
 - **Windows ile başlat.** Servisin başlangıç türünü Otomatik ve El ile arasında değiştirir.
   El ile modunda uygulamayı açtığınızda servis yönetici izni istemeden başlar. Servisi yalnızca
   kurulumu yapan kullanıcı başlatabilir.
+- **Test önceliği.** Hız ya da Uyumluluk; yukarıdaki *Otomatik test* bölümüne bakın. Bir sonraki
+  testten itibaren geçerli olur.
 - **El ile mod.** *Profiller* sekmesinden herhangi bir hazır profili sabitleyebilir ya da otomatik
   moda dönebilirsiniz.
 - **Özel parametreler.** İsteğe bağlıdır. Yalnızca GoodbyeDPI README'sinde belgelenmiş bayraklar,

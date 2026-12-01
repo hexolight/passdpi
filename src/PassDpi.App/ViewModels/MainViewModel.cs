@@ -66,6 +66,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshLogCommand = new RelayCommand(LoadLogsAsync, () => IsConnected);
         UninstallCommand = new RelayCommand(UninstallAsync);
         SetLanguageCommand = new RelayCommand(p => { SetLanguage(p as string ?? "en"); return Task.CompletedTask; });
+        SetPriorityCommand = new RelayCommand(p => Enum.TryParse<TestPriority>(p as string, out var v)
+            ? SendAsync(new PipeMessage { Command = Command.SetPriority, Priority = v }) : Task.CompletedTask, () => IsConnected);
         SetThemeCommand = new RelayCommand(p => { SetTheme(p as string ?? "dark"); return Task.CompletedTask; });
 
         L.PropertyChanged += (_, _) => RefreshTexts();
@@ -92,6 +94,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand UninstallCommand { get; }
     public RelayCommand SetLanguageCommand { get; }
     public RelayCommand SetThemeCommand { get; }
+    public RelayCommand SetPriorityCommand { get; }
 
     // ------------------------------------------------------------------ bindable state
 
@@ -137,6 +140,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
     public string VersionText => _status?.Version ?? "-";
+    public string Priority => (_status?.Priority ?? TestPriority.Speed).ToString();
 
     public bool IsTesting => _status?.State == EngineState.Testing;
     public bool IsNotTesting => !IsTesting;
@@ -212,7 +216,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var n in new[] { nameof(StateKind), nameof(StateText), nameof(ProfileText), nameof(NetworkText),
                      nameof(ModeText), nameof(DetailText), nameof(VersionText), nameof(IsTesting), nameof(IsNotTesting), nameof(BigButtonText),
-                     nameof(SavedText), nameof(OverlayText), nameof(Language) })
+                     nameof(SavedText), nameof(Priority), nameof(OverlayText), nameof(Language) })
             Raise(n);
         CommandManagerRequery();
     }
@@ -321,11 +325,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             case "Running":
                 ProgressValue = p.Total == 0 ? 0 : 100.0 * p.Index / (p.Total + 1);
-                ProgressText = p.ProfileId == "baseline" ? L["Progress.Baseline"] : L.F("Progress.Profile", p.Index, p.Total, p.ProfileName);
+                ProgressText = p.ProfileId == "baseline"
+                    ? L.F("Progress.Baseline", p.EtaSeconds ?? 0)
+                    : L.F("Progress.Profile", p.Index, p.Total, p.EtaSeconds ?? 0, p.ProfileName);
                 break;
             case "Result":
-                if (p.Count is > 0)
-                    ProgressText = L.F("Progress.Result", p.ProfileId == "baseline" ? L["Progress.Baseline"] : p.ProfileName, p.Ok ?? 0, p.Count ?? 0);
+                // Profiles now take about a second, so replacing the "n/total, time left" line would only make it flicker.
+                ProgressValue = p.Total == 0 ? 0 : 100.0 * p.Index / (p.Total + 1);
                 break;
             case "Done":
             case "Failed":
@@ -365,7 +371,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private async Task StartTestAsync()
     {
         ProgressValue = 0;
-        ProgressText = L["Progress.Baseline"];
+        ProgressText = L["Home.Testing"];
         await SendAsync(new PipeMessage { Command = Command.StartTest });
     }
 

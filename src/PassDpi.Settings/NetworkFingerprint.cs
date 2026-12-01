@@ -8,7 +8,9 @@ using System.Text;
 namespace PassDpi.Settings;
 
 /// <summary>A network identity: what we hash, plus a human label we only keep in memory.</summary>
-public sealed record NetworkIdentity(string Hash, string Label);
+/// <param name="Partial">The same salted hash without the gateway MAC, which can't always be read.</param>
+/// <param name="Complete">False if the gateway MAC or the Wi-Fi name couldn't be read (common right after connecting).</param>
+public sealed record NetworkIdentity(string Hash, string Label, string Partial = "", bool Complete = true);
 
 /// <summary>
 /// Identifies "which network am I on" locally: Wi-Fi SSID (if any) + default gateway IP + gateway MAC.
@@ -24,9 +26,23 @@ public static partial class NetworkFingerprint
         var mac = GetGatewayMac(gateway);
         string? ssid = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? Wlan.TryGetSsid(nic.Id) : null;
 
-        var raw = $"{nic.NetworkInterfaceType}|{ssid}|{gateway}|{mac}";
+        var partial = $"{nic.NetworkInterfaceType}|{ssid}|{gateway}";
         var label = ssid ?? $"{nic.Name} ({gateway})";
-        return new NetworkIdentity(Compute(salt, raw), label);
+        var complete = mac.Length > 0 && (ssid != null || nic.NetworkInterfaceType != NetworkInterfaceType.Wireless80211);
+        return new NetworkIdentity(Compute(salt, $"{partial}|{mac}"), label, Compute(salt, partial), complete);
+    }
+
+    /// <summary>
+    /// A missing gateway MAC must not make a known network look new (that would start a full test). An incomplete
+    /// identity is matched without the MAC to the current network, or else to the most recently tested one.
+    /// </summary>
+    public static NetworkIdentity Stabilize(NetworkIdentity id, NetworkIdentity? current, NetworkMemoryFile memory)
+    {
+        if (id.Complete || id.Partial.Length == 0) return id;
+        if (current?.Partial == id.Partial) return current;
+        var known = memory.Networks.Where(n => n.Value.Partial == id.Partial)
+            .OrderByDescending(n => n.Value.TestedUtc).Select(n => n.Key).FirstOrDefault();
+        return known != null ? id with { Hash = known } : id;
     }
 
     internal static string Compute(byte[] salt, string raw)
