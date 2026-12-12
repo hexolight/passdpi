@@ -1,19 +1,13 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Security.Principal;
 using System.Text;
-using System.Windows;
-using System.Windows.Threading;
+using Avalonia.Threading;
 using PassDpi.App.Services;
-using PassDpi.Core;
-using PassDpi.Core.Native;
 using PassDpi.Core.Protocol;
 using PassDpi.Core.Validation;
 
 namespace PassDpi.App.ViewModels;
 
-public enum Conn { Connecting, NotInstalled, Stopped, Connected, Working }
+public enum Conn { Connecting, NotInstalled, Stopped, Connected, Working, Unsupported }
 
 public sealed class SiteItem : ObservableObject
 {
@@ -27,8 +21,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private static Loc L => Loc.I;
 
-    private readonly Dispatcher _ui;
     private readonly UiPrefs _prefs;
+    private readonly IUiHost _host;
+    private readonly IClientPlatform? _platform;
     private readonly DispatcherTimer _retry;
     private readonly DispatcherTimer _bannerTimer;
     private PipeClient? _client;
@@ -36,13 +31,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly StringBuilder _log = new();
     private int _logLines;
 
-    public MainViewModel(UiPrefs prefs)
+    public MainViewModel(UiPrefs prefs, IUiHost host, IClientPlatform? platform)
     {
-        _ui = Dispatcher.CurrentDispatcher;
         _prefs = prefs;
+        _host = host;
+        _platform = platform;
 
         // Only runs while the window is open AND we're not connected (service down / not installed).
-        _retry = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(2) };
+        _retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _retry.Tick += async (_, _) => await TryConnectAsync();
         _bannerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         _bannerTimer.Tick += (_, _) => { _bannerTimer.Stop(); Banner = null; };
@@ -62,13 +58,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RemoveSiteCommand = new RelayCommand(p => { if (p is SiteItem s) { Sites.Remove(s); SitesDirty = true; } return Task.CompletedTask; });
         ResetSitesCommand = new RelayCommand(ResetSites);
         SaveSitesCommand = new RelayCommand(SaveSitesAsync, () => IsConnected);
-        CopyLogCommand = new RelayCommand(() => { try { Clipboard.SetText(LogText); } catch { } });
+        CopyLogCommand = new RelayCommand(() => _host.CopyAsync(LogText));
         RefreshLogCommand = new RelayCommand(LoadLogsAsync, () => IsConnected);
         UninstallCommand = new RelayCommand(UninstallAsync);
-        SetLanguageCommand = new RelayCommand(p => { SetLanguage(p as string ?? "en"); return Task.CompletedTask; });
         SetPriorityCommand = new RelayCommand(p => Enum.TryParse<TestPriority>(p as string, out var v)
             ? SendAsync(new PipeMessage { Command = Command.SetPriority, Priority = v }) : Task.CompletedTask, () => IsConnected);
-        SetThemeCommand = new RelayCommand(p => { SetTheme(p as string ?? "dark"); return Task.CompletedTask; });
 
         L.PropertyChanged += (_, _) => RefreshTexts();
     }
@@ -92,8 +86,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand CopyLogCommand { get; }
     public RelayCommand RefreshLogCommand { get; }
     public RelayCommand UninstallCommand { get; }
-    public RelayCommand SetLanguageCommand { get; }
-    public RelayCommand SetThemeCommand { get; }
     public RelayCommand SetPriorityCommand { get; }
 
     // ------------------------------------------------------------------ bindable state
@@ -107,8 +99,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (!Set(ref _conn, value)) return;
             Raise(nameof(IsConnected)); Raise(nameof(ShowOverlay)); Raise(nameof(OverlayText));
             Raise(nameof(ShowInstall)); Raise(nameof(ShowStart)); Raise(nameof(ShowWorking));
+            Raise(nameof(IsNotInstalled)); Raise(nameof(IsStopped));
+            RelayCommand.RequeryAll();
         }
     }
+    public bool IsNotInstalled => _conn == Conn.NotInstalled;
+    public bool IsStopped => _conn == Conn.Stopped;
     public bool IsConnected => _conn == Conn.Connected;
     public bool ShowOverlay => _conn != Conn.Connected;
     public bool ShowInstall => _conn is Conn.NotInstalled or Conn.Stopped;
@@ -119,6 +115,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Conn.NotInstalled => L["Svc.NotInstalled"],
         Conn.Stopped => L["Svc.Stopped"],
         Conn.Working => L["Svc.Installing"],
+        Conn.Unsupported => L["Svc.Unsupported"],
         _ => L["Svc.Connecting"],
     };
 
@@ -126,6 +123,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ServiceStatus? Status { get => _status; private set { _status = value; RefreshTexts(); } }
 
     public string StateKind => _status?.State.ToString() ?? "Off";
+    // Colours of the big button (style classes).
+    public bool StateIsRunning => _status?.State == EngineState.Running;
+    public bool StateIsBusy => _status?.State is EngineState.Testing or EngineState.Starting;
+    public bool StateIsError => _status?.State == EngineState.Error;
     public string StateText => L["State." + StateKind];
     public string ProfileText => _status?.ActiveProfileName ?? L["Home.None"];
     public string NetworkText => _status?.NetworkLabel ?? L["Home.None"];
@@ -140,7 +141,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
     public string VersionText => _status?.Version ?? "-";
-    public string Priority => (_status?.Priority ?? TestPriority.Speed).ToString();
+    public string Priority
+    {
+        get => (_status?.Priority ?? TestPriority.Speed).ToString();
+        set { if (value != Priority && SetPriorityCommand.CanExecute(value)) SetPriorityCommand.Execute(value); }
+    }
 
     public bool IsTesting => _status?.State == EngineState.Testing;
     public bool IsNotTesting => !IsTesting;
@@ -196,7 +201,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<ProfileInfo> Profiles { get; } = new();
     private ProfileInfo? _selectedProfile;
-    public ProfileInfo? SelectedProfile { get => _selectedProfile; set => Set(ref _selectedProfile, value); }
+    public ProfileInfo? SelectedProfile
+    {
+        get => _selectedProfile;
+        set { if (Set(ref _selectedProfile, value)) ApplyProfileCommand.Requery(); }
+    }
 
     private string? _customArgs;
     public string? CustomArgs { get => _customArgs; set => Set(ref _customArgs, value); }
@@ -209,24 +218,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string LogText => _log.ToString();
 
-    public string Language => L.Lang;
-    public string Theme => _prefs.Theme;
+    public string Language { get => L.Lang; set { if (value != L.Lang) SetLanguage(value); } }
+    public string Theme { get => _prefs.Theme; set { if (value != _prefs.Theme) SetTheme(value); } }
 
     private void RefreshTexts()
     {
-        foreach (var n in new[] { nameof(StateKind), nameof(StateText), nameof(ProfileText), nameof(NetworkText),
+        foreach (var n in new[] { nameof(StateKind), nameof(StateIsRunning), nameof(StateIsBusy), nameof(StateIsError), nameof(StateText), nameof(ProfileText), nameof(NetworkText),
                      nameof(ModeText), nameof(DetailText), nameof(VersionText), nameof(IsTesting), nameof(IsNotTesting), nameof(BigButtonText),
                      nameof(SavedText), nameof(Priority), nameof(OverlayText), nameof(Language) })
             Raise(n);
-        CommandManagerRequery();
+        RelayCommand.RequeryAll();
     }
-
-    private static void CommandManagerRequery() => System.Windows.Input.CommandManager.InvalidateRequerySuggested();
 
     // ------------------------------------------------------------------ connection
 
     public async Task InitializeAsync()
     {
+        if (_platform == null) { Connection = Conn.Unsupported; return; }
         await TryConnectAsync();
         if (!IsConnected) _retry.Start();
     }
@@ -235,20 +243,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task TryConnectAsync()
     {
-        if (_connecting || IsConnected || _conn == Conn.Working) return;
+        if (_platform is not { } platform || _connecting || IsConnected || _conn == Conn.Working) return;
         _connecting = true;
         try
         {
-            var state = await Task.Run(() => { try { return ServiceControl.GetState(AppPaths.ServiceName); } catch { return 0u; } });
+            var state = await Task.Run(() => { try { return platform.Service.State(); } catch { return 0u; } });
             if (state == 0) { Connection = Conn.NotInstalled; return; }
             if (state is 1 or 3) { Connection = Conn.Stopped; return; }
             if (state != 4) { Connection = Conn.Connecting; return; }
 
-            var client = new PipeClient();
-            if (!await client.ConnectAsync(1500)) { client.Dispose(); Connection = Conn.Connecting; return; }
+            var client = await platform.ConnectAsync(1500, CancellationToken.None);
+            if (client == null) { Connection = Conn.Connecting; return; }
 
-            client.EventReceived += m => _ui.BeginInvoke(() => OnEvent(m));
-            client.Disconnected += () => _ui.BeginInvoke(OnDisconnected);
+            client.EventReceived += m => Dispatcher.UIThread.Post(() => OnEvent(m));
+            client.Disconnected += () => Dispatcher.UIThread.Post(OnDisconnected);
+            client.Start();
             _client = client;
             Connection = Conn.Connected;
             _retry.Stop();
@@ -440,7 +449,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            await Task.Run(() => ServiceControl.Start(AppPaths.ServiceName));
+            await Task.Run(() => _platform!.Service.Start());
             Connection = Conn.Connecting;
             for (var i = 0; i < 20 && !IsConnected; i++) { await Task.Delay(500); await TryConnectAsync(); }
         }
@@ -449,21 +458,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task InstallFromFolderAsync()
     {
-        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L["Svc.PickFolderTitle"] };
-        if (dlg.ShowDialog() == true) await InstallAsync(dlg.FolderName);
+        var folder = await _host.PickFolderAsync(L["Svc.PickFolderTitle"]);
+        if (folder != null) await InstallAsync(folder);
     }
 
     private async Task InstallAsync(string? engineFolder)
     {
-        var sid = WindowsIdentity.GetCurrent().User?.Value;
-        if (sid == null) return;
-        var args = $"--install --owner-sid {sid}";
-        if (engineFolder != null) args += $" --engine-folder \"{engineFolder.TrimEnd('\\')}\"";
+        if (_platform?.CurrentUserId is not { } owner) return;
+        var args = new List<string> { "--install", "--owner-sid", owner };
+        if (engineFolder != null) { args.Add("--engine-folder"); args.Add(engineFolder); }
 
         _client?.Dispose(); _client = null;
         _retry.Stop();
         Connection = Conn.Working;
-        var code = await RunElevatedAsync(args);
+        var code = await _platform.RunElevatedAsync(args);
         Connection = Conn.Connecting;
         if (code == -1223) ShowBanner(L["Svc.InstallCancelled"], true);
         else if (code != 0) ShowBanner(L.F("Svc.InstallFailed", code), true);
@@ -472,23 +480,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!IsConnected) _retry.Start();
     }
 
-    private static async Task<int> RunElevatedAsync(string args)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = true, Verb = "runas" };
-            using var p = Process.Start(psi);
-            if (p == null) return -1;
-            await p.WaitForExitAsync();
-            return p.ExitCode;
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return -1223; } // user said no
-    }
-
     private async Task UninstallAsync()
     {
-        if (MessageBox.Show(L["Settings.UninstallConfirm"], "PassDPI", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-            return;
+        if (_platform == null || !await _host.ConfirmAsync(L["Settings.UninstallConfirm"])) return;
 
         bool ok;
         if (_client != null)
@@ -500,14 +494,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _retry.Stop();
             Connection = Conn.Working;
-            ok = await RunElevatedAsync("--uninstall") == 0;
+            ok = await _platform.RunElevatedAsync(["--uninstall"]) == 0;
             if (!ok) { Connection = Conn.Connecting; _retry.Start(); }
         }
         if (!ok) return;
 
         UiPrefs.DeleteAll();
-        MessageBox.Show(L["Settings.Uninstalled"], "PassDPI", MessageBoxButton.OK, MessageBoxImage.Information);
-        Application.Current.Shutdown();
+        await _host.InfoAsync(L["Settings.Uninstalled"]);
+        _host.Quit();
     }
 
     // ------------------------------------------------------------------ language / theme
@@ -523,7 +517,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _prefs.Theme = theme == "light" ? "light" : "dark";
         _prefs.Save();
-        ThemeManager.Apply(_prefs.Theme);
+        _host.ApplyTheme(_prefs.Theme);
         Raise(nameof(Theme));
     }
 

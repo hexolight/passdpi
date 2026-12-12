@@ -158,9 +158,8 @@ dotnet test tests/PassDpi.Tests -c Release
 powershell -File build/publish.ps1   # → artifacts/PassDPI-<sürüm>-win-x64.exe
 ```
 
-Servis trimmed, self-contained ve tek dosya olarak yayınlanır ve WPF uygulamasının içine gömülür.
-WPF uygulaması da self-contained ve tek dosyadır, ancak WPF trimming'i desteklemediği için trimmed
-değildir. Kurulum, servisi `C:\Program Files\PassDPI` klasörüne çıkarır.
+Servis ve Avalonia uygulaması trimmed, self-contained ve tek dosya olarak yayınlanır; servis
+uygulamanın içine gömülür. Kurulum, servisi `C:\Program Files\PassDPI` klasörüne çıkarır.
 
 ## Lisans
 

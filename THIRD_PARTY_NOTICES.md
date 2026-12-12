@@ -34,3 +34,12 @@ GoodbyeDPI itself bundles code under these licenses (see its `licenses/` folder)
 - Microsoft .NET runtime and libraries (bundled in the self-contained executables)
 - License: MIT — https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
 - `System.ServiceProcess.ServiceController` NuGet package — MIT
+
+## Avalonia UI
+
+- Project: https://github.com/AvaloniaUI/Avalonia
+- Copyright: The Avalonia Project and contributors
+- License: MIT — https://github.com/AvaloniaUI/Avalonia/blob/master/licence.md
+- Used as: the `Avalonia`, `Avalonia.Desktop` and `Avalonia.Themes.Fluent` NuGet packages,
+  bundled in the app executable. They bring SkiaSharp (MIT), Skia (BSD-3-Clause) and
+  HarfBuzzSharp/HarfBuzz (MIT / Old MIT) for drawing and text.

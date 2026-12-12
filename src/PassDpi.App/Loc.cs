@@ -1,14 +1,25 @@
 using System.ComponentModel;
 using System.Globalization;
+using Avalonia;
+using Avalonia.Markup.Xaml;
 
 namespace PassDpi.App;
 
-/// <summary>Tiny TR/EN string table. XAML binds with {Binding [Key], Source={x:Static app:Loc.I}}.</summary>
+/// <summary>XAML: <c>Text="{app:T Home.Connect}"</c>. Follows language changes; no reflection, so it survives trimming.</summary>
+public sealed class TExtension : MarkupExtension
+{
+    public TExtension(string key) => Key = key;
+    public string Key { get; set; }
+    public override object ProvideValue(IServiceProvider serviceProvider) => Loc.I.Observe(Key).ToBinding();
+}
+
+/// <summary>Tiny TR/EN string table.</summary>
 public sealed class Loc : INotifyPropertyChanged
 {
     public static Loc I { get; } = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    private event Action? LanguageChanged;
 
     public string Lang { get; private set; } =
         CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr" ? "tr" : "en";
@@ -16,9 +27,25 @@ public sealed class Loc : INotifyPropertyChanged
     public void SetLanguage(string lang)
     {
         Lang = lang == "tr" ? "tr" : "en";
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+        LanguageChanged?.Invoke();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Lang)));
     }
+
+    /// <summary>The text for <paramref name="key"/> now and after every language change.</summary>
+    public IObservable<string> Observe(string key) => new KeyObservable(this, key);
+
+    private sealed class KeyObservable(Loc loc, string key) : IObservable<string>
+    {
+        public IDisposable Subscribe(IObserver<string> o)
+        {
+            void Push() => o.OnNext(loc[key]);
+            loc.LanguageChanged += Push;
+            Push();
+            return new Unsub(() => loc.LanguageChanged -= Push);
+        }
+    }
+
+    private sealed class Unsub(Action a) : IDisposable { public void Dispose() => a(); }
 
     public string this[string key] =>
         (Lang == "tr" ? Tr : En).TryGetValue(key, out var v) ? v : En.TryGetValue(key, out var e) ? e : key;
@@ -95,6 +122,10 @@ public sealed class Loc : INotifyPropertyChanged
         ["Svc.InstallCancelled"] = "Yönetici izni verilmedi.",
         ["Svc.StartFailed"] = "Servis başlatılamadı: {0}",
         ["Svc.PickFolderTitle"] = "GoodbyeDPI klasörünü seçin (0.2.3rc3)",
+        ["Svc.Unsupported"] = "PassDPI bu işletim sisteminde henüz çalışmıyor.",
+        ["Dlg.Yes"] = "Evet",
+        ["Dlg.No"] = "Hayır",
+        ["Dlg.Ok"] = "Tamam",
 
         ["Profiles.Title"] = "Hazır profiller",
         ["Profiles.Hint"] = "Otomatik mod, her ağ için test edip en iyi profili hatırlar. Bir profili el ile sabitlemek için seçip Uygula'ya basın.",
@@ -213,6 +244,10 @@ public sealed class Loc : INotifyPropertyChanged
         ["Svc.InstallCancelled"] = "Administrator approval was not given.",
         ["Svc.StartFailed"] = "Could not start the service: {0}",
         ["Svc.PickFolderTitle"] = "Select the GoodbyeDPI folder (0.2.3rc3)",
+        ["Svc.Unsupported"] = "PassDPI doesn't run on this operating system yet.",
+        ["Dlg.Yes"] = "Yes",
+        ["Dlg.No"] = "No",
+        ["Dlg.Ok"] = "OK",
 
         ["Profiles.Title"] = "Built-in profiles",
         ["Profiles.Hint"] = "Automatic mode tests each network and remembers the best profile. To pin a profile manually, select it and press Apply.",

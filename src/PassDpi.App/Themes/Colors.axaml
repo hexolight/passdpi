@@ -1,0 +1,67 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="Bg" Color="#0F1115"/>
+            <SolidColorBrush x:Key="Surface" Color="#171A21"/>
+            <SolidColorBrush x:Key="Surface2" Color="#20242D"/>
+            <SolidColorBrush x:Key="Hover" Color="#272C37"/>
+            <SolidColorBrush x:Key="Border" Color="#2C313C"/>
+            <SolidColorBrush x:Key="Text" Color="#E8EAF0"/>
+            <SolidColorBrush x:Key="SubText" Color="#98A1B0"/>
+            <SolidColorBrush x:Key="Accent" Color="#4F8CFF"/>
+            <SolidColorBrush x:Key="AccentSoft" Color="#1E2A44"/>
+            <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="Good" Color="#2FBF71"/>
+            <SolidColorBrush x:Key="GoodSoft" Color="#15291F"/>
+            <SolidColorBrush x:Key="Warn" Color="#E3A008"/>
+            <SolidColorBrush x:Key="Bad" Color="#F05252"/>
+            <SolidColorBrush x:Key="BadSoft" Color="#3A1D20"/>
+            <SolidColorBrush x:Key="Off" Color="#4B5263"/>
+            <SolidColorBrush x:Key="OffSoft" Color="#1C1F26"/>
+            <!-- Fluent text box colours, so text boxes match the cards -->
+            <SolidColorBrush x:Key="TextControlBackground" Color="#20242D"/>
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#20242D"/>
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#20242D"/>
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2C313C"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#2C313C"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#4F8CFF"/>
+            <SolidColorBrush x:Key="TextControlForeground" Color="#E8EAF0"/>
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E8EAF0"/>
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#E8EAF0"/>
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#98A1B0"/>
+            <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#4F8CFF"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="Bg" Color="#F3F5F9"/>
+            <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="Surface2" Color="#ECEFF4"/>
+            <SolidColorBrush x:Key="Hover" Color="#E2E6ED"/>
+            <SolidColorBrush x:Key="Border" Color="#D8DDE6"/>
+            <SolidColorBrush x:Key="Text" Color="#161A22"/>
+            <SolidColorBrush x:Key="SubText" Color="#5A6373"/>
+            <SolidColorBrush x:Key="Accent" Color="#2F6BFF"/>
+            <SolidColorBrush x:Key="AccentSoft" Color="#E3ECFF"/>
+            <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="Good" Color="#16924F"/>
+            <SolidColorBrush x:Key="GoodSoft" Color="#E1F5EA"/>
+            <SolidColorBrush x:Key="Warn" Color="#B87500"/>
+            <SolidColorBrush x:Key="Bad" Color="#D33A3A"/>
+            <SolidColorBrush x:Key="BadSoft" Color="#FBE6E6"/>
+            <SolidColorBrush x:Key="Off" Color="#A3ABB8"/>
+            <SolidColorBrush x:Key="OffSoft" Color="#EEF0F4"/>
+            <!-- Fluent text box colours, so text boxes match the cards -->
+            <SolidColorBrush x:Key="TextControlBackground" Color="#ECEFF4"/>
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#ECEFF4"/>
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#ECEFF4"/>
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#D8DDE6"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#D8DDE6"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#2F6BFF"/>
+            <SolidColorBrush x:Key="TextControlForeground" Color="#161A22"/>
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#161A22"/>
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#161A22"/>
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5A6373"/>
+            <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#2F6BFF"/>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

@@ -1,0 +1,297 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:PassDpi.App"
+        xmlns:vm="clr-namespace:PassDpi.App.ViewModels"
+        xmlns:proto="clr-namespace:PassDpi.Core.Protocol;assembly=PassDpi.Core"
+        x:Class="PassDpi.App.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="PassDPI" Width="420" Height="660" MinWidth="380" MinHeight="580"
+        WindowStartupLocation="CenterScreen" Icon="/Assets/passdpi.ico"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+
+    <Grid Name="Root" Margin="16,12,16,14" RowDefinitions="Auto,Auto,*,Auto">
+
+        <!-- Header -->
+        <DockPanel Grid.Row="0" Margin="2,0,2,10">
+            <!-- App icon from branding/logo/master/passdpi-app-icon.svg (small-size cut, dark tile in both themes). -->
+            <Viewbox Width="28" Height="28" VerticalAlignment="Center">
+                <Canvas Width="256" Height="256">
+                    <Rectangle Width="256" Height="256" RadiusX="56" RadiusY="56" Fill="#16181D"/>
+                    <Canvas RenderTransformOrigin="0%,0%" RenderTransform="translate(40.96px, 40.96px) scale(0.68)">
+                        <Path Fill="#FFFFFF" Data="M29.07,42.93 A28,28 0 0 1 57.07,14.93 L199.13,14.93 A8,8 0 0 1 204.79,28.59 L42.73,190.64 A8,8 0 0 1 29.07,184.99 Z"/>
+                        <Path Fill="#FF5A1F" Data="M213.27,65.36 A8,8 0 0 1 226.93,71.01 L226.93,213.07 A28,28 0 0 1 198.93,241.07 L56.87,241.07 A8,8 0 0 1 51.21,227.41 Z"/>
+                    </Canvas>
+                </Canvas>
+            </Viewbox>
+            <TextBlock Text="{Binding StateText}" Classes="label" DockPanel.Dock="Right" VerticalAlignment="Center"
+                       IsVisible="{Binding IsConnected}"/>
+            <TextBlock Text="PassDPI" Classes="h1" Margin="10,0,0,0" VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <!-- Tabs -->
+        <Border Grid.Row="1" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                CornerRadius="10" Padding="2" Margin="0,0,0,12">
+            <UniformGrid Rows="1">
+                <RadioButton Classes="segment" GroupName="tabs" Content="{app:T Tab.Home}"
+                             IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=0}"/>
+                <RadioButton Classes="segment" GroupName="tabs" Content="{app:T Tab.Profiles}"
+                             IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=1}"/>
+                <RadioButton Classes="segment" GroupName="tabs" Content="{app:T Tab.Sites}"
+                             IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=2}"/>
+                <RadioButton Classes="segment" GroupName="tabs" Content="{app:T Tab.Log}"
+                             IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=3}"/>
+                <RadioButton Classes="segment" GroupName="tabs" Content="{app:T Tab.Settings}"
+                             IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=4}"/>
+            </UniformGrid>
+        </Border>
+
+        <!-- Content -->
+        <Grid Grid.Row="2">
+
+            <!-- ============ HOME ============ -->
+            <Grid RowDefinitions="*,Auto,Auto"
+                  IsVisible="{Binding SelectedTab, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=0}">
+                <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                    <Button Classes="big" Classes.running="{Binding StateIsRunning}" Classes.busy="{Binding StateIsBusy}"
+                            Classes.error="{Binding StateIsError}"
+                            Command="{Binding ConnectCommand}" Width="196" Height="196" HorizontalAlignment="Center"
+                            AutomationProperties.Name="{app:T Home.Connect}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding BigButtonText}" FontSize="26" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Text}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding StateText}" FontSize="12" Foreground="{DynamicResource SubText}"
+                                       HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Saved profile + separate Test button (hidden while a test runs) -->
+                    <StackPanel Margin="10,14,10,0" HorizontalAlignment="Center" IsVisible="{Binding IsNotTesting}">
+                        <TextBlock Text="{Binding SavedText}" Classes="sub" HorizontalAlignment="Center" TextAlignment="Center"/>
+                        <Button Content="{app:T Home.Test}" Command="{Binding TestCommand}"
+                                HorizontalAlignment="Center" MinWidth="140" Margin="0,10,0,0"/>
+                    </StackPanel>
+
+                    <!-- Test progress -->
+                    <StackPanel Margin="10,16,10,0" IsVisible="{Binding IsTesting}">
+                        <ProgressBar Value="{Binding ProgressValue}" Maximum="100"/>
+                        <DockPanel Margin="0,6,0,0">
+                            <Button DockPanel.Dock="Right" Classes="ghost" Command="{Binding CancelTestCommand}" Content="{app:T Home.Cancel}"/>
+                            <TextBlock Text="{Binding ProgressText}" Classes="sub" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Grid.Row="1" Classes="card" Margin="0,8,0,0">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <CheckBox DockPanel.Dock="Right" Classes="switch" IsChecked="{Binding ProtectionEnabled}"
+                                      IsEnabled="{Binding IsConnected}" AutomationProperties.Name="{app:T Home.Protection}"/>
+                            <TextBlock Text="{app:T Home.Protection}" Classes="h2" VerticalAlignment="Center" Margin="0"/>
+                        </DockPanel>
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+                            <TextBlock Grid.Row="0" Text="{app:T Home.Profile}" Classes="label" Margin="0,2,16,2" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ProfileText}" TextTrimming="CharacterEllipsis" Margin="0,1"/>
+                            <TextBlock Grid.Row="1" Text="{app:T Home.Network}" Classes="label" Margin="0,2,16,2" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding NetworkText}" TextTrimming="CharacterEllipsis" Margin="0,1"/>
+                            <TextBlock Grid.Row="2" Text="{app:T Home.Mode}" Classes="label" Margin="0,2,16,2" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ModeText}" Margin="0,1"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Grid.Row="2" Text="{Binding DetailText}" Classes="sub" Margin="4,10,4,0" TextAlignment="Center"/>
+            </Grid>
+
+            <!-- ============ PROFILES ============ -->
+            <Grid RowDefinitions="Auto,*,Auto,Auto"
+                  IsVisible="{Binding SelectedTab, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=1}">
+                <StackPanel Grid.Row="0" Margin="2,0,2,8">
+                    <TextBlock Text="{app:T Profiles.Title}" Classes="h2"/>
+                    <TextBlock Text="{app:T Profiles.Hint}" Classes="sub"/>
+                </StackPanel>
+                <Border Grid.Row="1" Classes="card" Padding="6">
+                    <ListBox Classes="plain" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="proto:ProfileInfo">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text}"/>
+                                    <TextBlock Text="{Binding Arguments}" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                               Foreground="{DynamicResource SubText}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0" Spacing="8">
+                    <Button Content="{app:T Profiles.Auto}" Command="{Binding AutoModeCommand}"/>
+                    <Button Classes="primary" Content="{app:T Profiles.Apply}" Command="{Binding ApplyProfileCommand}"/>
+                </StackPanel>
+                <Border Grid.Row="3" Classes="card" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{app:T Profiles.Custom}" Classes="h2"/>
+                        <TextBox Text="{Binding CustomArgs}" FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                        <TextBlock Text="{app:T Profiles.CustomHint}" Classes="sub" Margin="0,6,0,0"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0" Spacing="8">
+                            <Button Content="{app:T Profiles.CustomClear}" Command="{Binding ClearCustomArgsCommand}"/>
+                            <Button Content="{app:T Profiles.CustomSave}" Command="{Binding SaveCustomArgsCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- ============ SITES ============ -->
+            <Grid RowDefinitions="Auto,*,Auto,Auto"
+                  IsVisible="{Binding SelectedTab, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=2}">
+                <StackPanel Grid.Row="0" Margin="2,0,2,8">
+                    <TextBlock Text="{app:T Sites.Title}" Classes="h2"/>
+                    <TextBlock Text="{app:T Sites.Hint}" Classes="sub"/>
+                </StackPanel>
+                <Border Grid.Row="1" Classes="card" Padding="6">
+                    <ListBox Name="SiteList" Classes="plain" ItemsSource="{Binding Sites}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SiteItem">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Classes="ghost" Content="{app:T Sites.Remove}"
+                                            Command="{Binding #Root.((vm:MainViewModel)DataContext).RemoveSiteCommand}"
+                                            CommandParameter="{Binding}"/>
+                                    <CheckBox DockPanel.Dock="Right" Classes="check" Margin="8,0"
+                                              IsChecked="{Binding IsControl}" Click="SiteChanged" Content="{app:T Sites.Control}"/>
+                                    <TextBlock Text="{Binding Url}" Foreground="{DynamicResource Text}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+                <DockPanel Grid.Row="2" Margin="0,8,0,0">
+                    <Button DockPanel.Dock="Right" Content="{app:T Sites.Add}" Command="{Binding AddSiteCommand}" Margin="8,0,0,0"/>
+                    <TextBox Text="{Binding NewSiteUrl}" AutomationProperties.Name="{app:T Sites.Placeholder}">
+                        <TextBox.KeyBindings>
+                            <KeyBinding Gesture="Enter" Command="{Binding AddSiteCommand}"/>
+                        </TextBox.KeyBindings>
+                    </TextBox>
+                </DockPanel>
+                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0" Spacing="8">
+                    <Button Content="{app:T Sites.Defaults}" Command="{Binding ResetSitesCommand}"/>
+                    <Button Classes="primary" Content="{app:T Sites.Save}" Command="{Binding SaveSitesCommand}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- ============ LOG ============ -->
+            <Grid RowDefinitions="*,Auto"
+                  IsVisible="{Binding SelectedTab, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=3}">
+                <Border Classes="card" Padding="4">
+                    <TextBox Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             FontFamily="{StaticResource MonoFont}" FontSize="11" Background="Transparent" BorderThickness="0"
+                             VerticalContentAlignment="Top" AcceptsReturn="True"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                </Border>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0" Spacing="8">
+                    <Button Content="{app:T Log.Refresh}" Command="{Binding RefreshLogCommand}"/>
+                    <Button Content="{app:T Log.Copy}" Command="{Binding CopyLogCommand}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- ============ SETTINGS ============ -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          IsVisible="{Binding SelectedTab, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=4}">
+                <StackPanel>
+                    <Border Classes="card">
+                        <StackPanel>
+                            <TextBlock Text="{app:T Settings.Language}" Classes="h2"/>
+                            <Border Background="{DynamicResource Bg}" CornerRadius="9" Padding="1" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Classes="segment" GroupName="lang" Content="Türkçe" MinWidth="90"
+                                                 IsChecked="{Binding Language, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=tr}"/>
+                                    <RadioButton Classes="segment" GroupName="lang" Content="English" MinWidth="90"
+                                                 IsChecked="{Binding Language, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=en}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{app:T Settings.Theme}" Classes="h2" Margin="0,14,0,4"/>
+                            <Border Background="{DynamicResource Bg}" CornerRadius="9" Padding="1" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Classes="segment" GroupName="theme" MinWidth="90" Content="{app:T Settings.Dark}"
+                                                 IsChecked="{Binding Theme, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=dark}"/>
+                                    <RadioButton Classes="segment" GroupName="theme" MinWidth="90" Content="{app:T Settings.Light}"
+                                                 IsChecked="{Binding Theme, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=light}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{app:T Settings.Priority}" Classes="h2"/>
+                            <Border Background="{DynamicResource Bg}" CornerRadius="9" Padding="1" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Classes="segment" GroupName="priority" MinWidth="90" Content="{app:T Settings.PrioritySpeed}"
+                                                 IsChecked="{Binding Priority, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=Speed}"/>
+                                    <RadioButton Classes="segment" GroupName="priority" MinWidth="90" Content="{app:T Settings.PriorityCompat}"
+                                                 IsChecked="{Binding Priority, Mode=TwoWay, Converter={x:Static app:EqConverter.Instance}, ConverterParameter=Compatibility}"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{app:T Settings.PriorityHint}" Classes="sub" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card" Margin="0,10,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right" Classes="switch" IsChecked="{Binding AutoStart}"
+                                          IsEnabled="{Binding IsConnected}" AutomationProperties.Name="{app:T Settings.AutoStart}"/>
+                                <TextBlock Text="{app:T Settings.AutoStart}" Classes="h2" VerticalAlignment="Center" Margin="0"/>
+                            </DockPanel>
+                            <TextBlock Text="{app:T Settings.AutoStartHint}" Classes="sub" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{app:T Settings.Uninstall}" Classes="h2"/>
+                            <TextBlock Text="{app:T Settings.UninstallHint}" Classes="sub"/>
+                            <Button Classes="danger" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                    Content="{app:T Settings.Uninstall}" Command="{Binding UninstallCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Margin="4,12,4,0">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="{app:T Settings.Version}" Classes="label"/>
+                            <TextBlock Text="{Binding VersionText}" Classes="label"/>
+                        </StackPanel>
+                        <TextBlock Text="{app:T Settings.About}" Classes="sub" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============ SERVICE OVERLAY ============ -->
+            <Border Background="{DynamicResource Bg}" IsVisible="{Binding ShowOverlay}">
+                <Border Classes="card" VerticalAlignment="Center" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="{Binding OverlayText}" Classes="h2" TextWrapping="Wrap"/>
+                        <TextBlock Text="{app:T Svc.NotInstalledHint}" Classes="sub" IsVisible="{Binding IsNotInstalled}"/>
+                        <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" IsVisible="{Binding ShowWorking}"/>
+                        <StackPanel Margin="0,14,0,0" Spacing="8" IsVisible="{Binding ShowInstall}">
+                            <Button Classes="primary" HorizontalAlignment="Stretch" Command="{Binding StartServiceCommand}"
+                                    Content="{app:T Svc.Start}" IsVisible="{Binding ShowStart}"/>
+                            <Button Classes="primary" HorizontalAlignment="Stretch" Command="{Binding InstallCommand}"
+                                    Content="{app:T Svc.Install}" IsVisible="{Binding IsNotInstalled}"/>
+                            <Button HorizontalAlignment="Stretch" Command="{Binding InstallCommand}"
+                                    Content="{app:T Svc.Reinstall}" IsVisible="{Binding IsStopped}"/>
+                            <Button Classes="ghost" HorizontalAlignment="Stretch" Command="{Binding InstallFromFolderCommand}"
+                                    Content="{app:T Svc.InstallFromFolder}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+
+        <!-- Banner -->
+        <Border Grid.Row="3" Classes="banner" Classes.error="{Binding BannerIsError}" CornerRadius="10" Padding="12,9"
+                Margin="0,10,0,0" IsVisible="{Binding HasBanner}">
+            <TextBlock Text="{Binding Banner}" TextWrapping="Wrap" Foreground="{DynamicResource Text}" FontSize="12.5"/>
+        </Border>
+    </Grid>
+</Window>

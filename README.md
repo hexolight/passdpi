@@ -152,9 +152,9 @@ dotnet test tests/PassDpi.Tests -c Release
 powershell -File build/publish.ps1   # → artifacts/PassDPI-<version>-win-x64.exe
 ```
 
-The service is published as a trimmed, self-contained single file and embedded into the WPF app,
-which is self-contained and single-file but not trimmed, because WPF doesn't support trimming. The
-installer extracts the service to `C:\Program Files\PassDPI`.
+The service and the Avalonia app are both published as trimmed, self-contained single files, and
+the service is embedded into the app. The installer extracts the service to
+`C:\Program Files\PassDPI`.
 
 Developer mode: `PassDpi.Service.exe --console` runs the service in the foreground. It needs an
 elevated prompt and an install folder at `C:\Program Files\PassDPI`.
@@ -169,7 +169,7 @@ elevated prompt and an install folder at `C:\Program Files\PassDPI`.
 | `PassDpi.Settings` | Settings store, per-network memory, network fingerprint |
 | `PassDpi.Service` | Windows service: controller, pipe server, network watcher, log |
 | `PassDpi.Setup` | Elevated install/uninstall (run once by the UI with UAC) |
-| `PassDpi.App` | WPF UI (TR/EN, dark/light) |
+| `PassDpi.App` | Avalonia UI (TR/EN, dark/light) |
 | `tests/PassDpi.Tests` | Unit tests |
 
 ## License

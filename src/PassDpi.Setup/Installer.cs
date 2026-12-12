@@ -19,6 +19,7 @@ public sealed class ListLog : ILog
 /// Runs in the elevated copy of PassDPI.exe (started once with UAC). Copies binaries to
 /// Program Files, gets the verified engine, creates the LocalSystem service and starts it.
 /// </summary>
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public static class Installer
 {
     public static bool IsElevated()

@@ -1,0 +1,212 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Text -->
+    <Style Selector="TextBlock.h1">
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    </Style>
+    <Style Selector="TextBlock.h2">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Margin" Value="0,0,0,4"/>
+    </Style>
+    <Style Selector="TextBlock.sub">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.label">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+    </Style>
+
+    <!-- Card -->
+    <Style Selector="Border.card">
+        <Setter Property="Background" Value="{DynamicResource Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="Padding" Value="14"/>
+    </Style>
+
+    <!-- Buttons -->
+    <Style Selector="Button">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Background" Value="{DynamicResource Surface2}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="14,7"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button:pointerover /template/ Border#b"><Setter Property="Opacity" Value="0.88"/></Style>
+    <Style Selector="Button:pressed /template/ Border#b"><Setter Property="Opacity" Value="0.75"/></Style>
+    <Style Selector="Button:focus-visible /template/ Border#b"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="Button:disabled /template/ Border#b"><Setter Property="Opacity" Value="0.45"/></Style>
+    <Style Selector="Button.primary">
+        <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.danger">
+        <Setter Property="Background" Value="{DynamicResource BadSoft}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Bad}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Bad}"/>
+    </Style>
+    <Style Selector="Button.ghost">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+
+    <!-- Big round Connect button; its colour follows the engine state -->
+    <Style Selector="Button.big">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <Ellipse Name="halo" Fill="{DynamicResource OffSoft}"/>
+                    <Ellipse Name="ring" Margin="10" StrokeThickness="5" Stroke="{DynamicResource Off}" Fill="{DynamicResource Surface}"/>
+                    <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.big.running /template/ Ellipse#ring"><Setter Property="Stroke" Value="{DynamicResource Good}"/></Style>
+    <Style Selector="Button.big.running /template/ Ellipse#halo"><Setter Property="Fill" Value="{DynamicResource GoodSoft}"/></Style>
+    <Style Selector="Button.big.busy /template/ Ellipse#ring"><Setter Property="Stroke" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="Button.big.busy /template/ Ellipse#halo"><Setter Property="Fill" Value="{DynamicResource AccentSoft}"/></Style>
+    <Style Selector="Button.big.error /template/ Ellipse#ring"><Setter Property="Stroke" Value="{DynamicResource Bad}"/></Style>
+    <Style Selector="Button.big.error /template/ Ellipse#halo"><Setter Property="Fill" Value="{DynamicResource BadSoft}"/></Style>
+    <Style Selector="Button.big:pointerover /template/ Ellipse#ring"><Setter Property="Opacity" Value="0.9"/></Style>
+    <Style Selector="Button.big:pressed /template/ Ellipse#ring"><Setter Property="Margin" Value="13"/></Style>
+    <Style Selector="Button.big:focus-visible /template/ Ellipse#ring"><Setter Property="StrokeThickness" Value="7"/></Style>
+
+    <!-- Segmented tab / choice -->
+    <Style Selector="RadioButton.segment">
+        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="Transparent" CornerRadius="7" Padding="10,6" Margin="2"
+                        BorderBrush="Transparent" BorderThickness="1">
+                    <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="RadioButton.segment:pointerover /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Hover}"/></Style>
+    <Style Selector="RadioButton.segment:checked">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="RadioButton.segment:checked /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Surface2}"/></Style>
+    <Style Selector="RadioButton.segment:focus-visible /template/ Border#b"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+
+    <!-- On/off switch (CheckBox) -->
+    <Style Selector="CheckBox.switch">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Background="Transparent" Width="42" Height="24">
+                    <Border Name="track" CornerRadius="12" Background="{DynamicResource Off}"
+                            BorderBrush="{DynamicResource Accent}" BorderThickness="0"/>
+                    <Ellipse Name="knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0">
+                        <Ellipse.Transitions>
+                            <Transitions>
+                                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+                            </Transitions>
+                        </Ellipse.Transitions>
+                    </Ellipse>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.switch /template/ Ellipse#knob"><Setter Property="RenderTransform" Value="translateX(0px)"/></Style>
+    <Style Selector="CheckBox.switch:checked /template/ Ellipse#knob"><Setter Property="RenderTransform" Value="translateX(18px)"/></Style>
+    <Style Selector="CheckBox.switch:checked /template/ Border#track"><Setter Property="Background" Value="{DynamicResource Good}"/></Style>
+    <Style Selector="CheckBox.switch:focus-visible /template/ Border#track"><Setter Property="BorderThickness" Value="2"/></Style>
+    <Style Selector="CheckBox.switch:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+
+    <!-- Small checkbox -->
+    <Style Selector="CheckBox.check">
+        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <StackPanel Orientation="Horizontal" Background="Transparent">
+                    <Border Name="box" Width="16" Height="16" CornerRadius="4" BorderThickness="1.5"
+                            BorderBrush="{DynamicResource Off}" Background="Transparent" VerticalAlignment="Center">
+                        <Path Name="mark" Data="M3,8 L6.5,11.5 L13,4.5" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"
+                              IsVisible="False" Margin="-1.5"/>
+                    </Border>
+                    <ContentPresenter Content="{TemplateBinding Content}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.check:checked /template/ Border#box">
+        <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="CheckBox.check:checked /template/ Path#mark"><Setter Property="IsVisible" Value="True"/></Style>
+
+    <!-- TextBox (colours come from the TextControl* resources in Colors.axaml) -->
+    <Style Selector="TextBox">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="MinHeight" Value="32"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+    </Style>
+
+    <!-- ProgressBar -->
+    <Style Selector="ProgressBar">
+        <Setter Property="Height" Value="6"/>
+        <Setter Property="MinHeight" Value="6"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="Background" Value="{DynamicResource Surface2}"/>
+    </Style>
+
+    <!-- Lists -->
+    <Style Selector="ListBox.plain">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="Transparent" CornerRadius="8" Padding="10,7" Margin="0,1">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalContentAlignment="Stretch"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:pointerover /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Hover}"/></Style>
+    <Style Selector="ListBox.plain ListBoxItem:selected /template/ Border#b"><Setter Property="Background" Value="{DynamicResource AccentSoft}"/></Style>
+
+    <!-- Banner -->
+    <Style Selector="Border.banner"><Setter Property="Background" Value="{DynamicResource AccentSoft}"/></Style>
+    <Style Selector="Border.banner.error"><Setter Property="Background" Value="{DynamicResource BadSoft}"/></Style>
+</Styles>

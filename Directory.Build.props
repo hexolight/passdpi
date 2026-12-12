@@ -2,8 +2,7 @@
   <PropertyGroup>
     <!-- Shared code targets plain net8.0 so it also builds for Linux and macOS. Windows-only code is marked
          [SupportedOSPlatform("windows")]; the platform analyzer (CA1416) flags any unguarded call to it.
-         The WPF app, the setup and the tests set net8.0-windows themselves (plain, not versioned: a versioned
-         Windows TFM would pull in the ~25 MB WinRT projection we don't use). -->
+         The app (Avalonia) and the setup are plain net8.0 too; only the tests set net8.0-windows. -->
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
