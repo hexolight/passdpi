@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
@@ -7,6 +8,7 @@ namespace PassDpi.Core.Native;
 /// Creates directories with an explicit, non-inherited ACL so a standard user can never
 /// write into folders the SYSTEM service reads executables or config from.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public static class SecureDirectory
 {
     private static readonly SecurityIdentifier System = new(WellKnownSidType.LocalSystemSid, null);

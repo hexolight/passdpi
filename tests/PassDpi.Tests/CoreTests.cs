@@ -93,6 +93,28 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Network_hash_text_is_unchanged_so_saved_networks_are_still_recognized()
+    {
+        // Saved network memory is keyed by this exact text; changing it would make every known network look new.
+        var salt = new byte[32]; salt[5] = 7;
+        var wifi = new PassDpi.Core.Platform.NetworkSnapshot("Wireless80211", "Home", "192.168.1.1", "AABBCCDDEEFF", "Wi-Fi", true);
+        var id = NetworkFingerprint.FromSnapshot(salt, wifi);
+        Assert.Equal(NetworkFingerprint.Compute(salt, "Wireless80211|Home|192.168.1.1|AABBCCDDEEFF"), id.Hash);
+        Assert.Equal(NetworkFingerprint.Compute(salt, "Wireless80211|Home|192.168.1.1"), id.Partial);
+        Assert.Equal("Home", id.Label);
+        Assert.True(id.Complete);
+
+        var cable = new PassDpi.Core.Platform.NetworkSnapshot("Ethernet", null, "192.168.0.1", "", "Ethernet", false);
+        var c = NetworkFingerprint.FromSnapshot(salt, cable);
+        Assert.Equal(NetworkFingerprint.Compute(salt, "Ethernet||192.168.0.1|"), c.Hash);
+        Assert.Equal("Ethernet (192.168.0.1)", c.Label);
+        Assert.False(c.Complete); // MAC unreadable
+
+        // A Wi-Fi network whose name couldn't be read is incomplete too.
+        Assert.False(NetworkFingerprint.FromSnapshot(salt, wifi with { Ssid = null }).Complete);
+    }
+
+    [Fact]
     public void Unreadable_gateway_mac_does_not_make_a_known_network_look_new()
     {
         var full = new NetworkIdentity("FULL", "Home", "PART", Complete: true);

@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using PassDpi.Core;
@@ -10,6 +11,7 @@ namespace PassDpi.Service;
 /// Control pipe. The DACL allows only the installing user (and SYSTEM); network logons are
 /// explicitly denied. Requests are parsed into the closed <see cref="Command"/> set.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class PipeServer : IDisposable
 {
     private const int MaxClients = 4;

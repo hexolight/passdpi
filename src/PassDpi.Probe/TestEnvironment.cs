@@ -19,9 +19,9 @@ public interface ITestEnvironment
 public sealed class LiveTestEnvironment : ITestEnvironment
 {
     private static readonly TimeSpan SiteTimeout = TimeSpan.FromSeconds(2.5);
-    private readonly EngineRunner _engine;
+    private readonly IEngine _engine;
 
-    public LiveTestEnvironment(EngineRunner engine) => _engine = engine;
+    public LiveTestEnvironment(IEngine engine) => _engine = engine;
 
     public async Task<bool> StartAsync(EngineProfile profile, CancellationToken ct)
     {

@@ -1,6 +1,6 @@
 using System.Reflection;
 using PassDpi.Core;
-using PassDpi.Core.Native;
+using PassDpi.Core.Platform;
 using PassDpi.Core.Protocol;
 using PassDpi.Core.Validation;
 using PassDpi.Engine;
@@ -12,13 +12,15 @@ namespace PassDpi.Service;
 /// <summary>
 /// The service's state machine. Every operation that touches the engine runs under one
 /// async lock (<see cref="_op"/>), so a network change, a crash restart and a UI command can
-/// never fight over goodbyedpi.exe.
+/// never fight over the engine process. It only talks to the engine and the operating system through
+/// <see cref="IEngine"/> and <see cref="IHostPlatform"/>.
 /// </summary>
 public sealed class Controller : IDisposable
 {
     private readonly FileLog _log;
     private readonly SettingsStore _store = new();
-    private readonly EngineRunner _engine;
+    private readonly IEngine _engine;
+    private readonly IHostPlatform _platform;
     private readonly ProfileTester _tester;
     private readonly SemaphoreSlim _op = new(1, 1);
     private readonly object _stateGate = new();
@@ -58,28 +60,29 @@ public sealed class Controller : IDisposable
 
     public string OwnerSid => _settings.OwnerSid;
 
-    public Controller(FileLog log)
+    public Controller(FileLog log, IEngine engine, IHostPlatform platform)
     {
         _log = log;
-        _engine = new EngineRunner(AppPaths.EngineDir, log);
+        _engine = engine;
+        _platform = platform;
         _engine.Crashed += OnEngineCrashed;
-        _tester = new ProfileTester(new LiveTestEnvironment(_engine), log);
+        _tester = new ProfileTester(new LiveTestEnvironment(_engine), log, _engine.Profiles);
     }
 
     // ------------------------------------------------------------------ lifecycle
 
     public void LoadState()
     {
-        SecureDirectory.Ensure(AppPaths.DataDir, usersCanRead: false);
-        if (Directory.Exists(AppPaths.InstallDir) && !SecureDirectory.IsProtected(AppPaths.InstallDir))
+        _platform.EnsureSecureDirectory(AppPaths.DataDir, usersCanRead: false);
+        if (Directory.Exists(AppPaths.InstallDir) && !_platform.IsDirectoryProtected(AppPaths.InstallDir))
         {
-            _log.Warn("Install folder ACL allowed non-admin writes; restoring the protected ACL.");
-            SecureDirectory.Ensure(AppPaths.InstallDir, usersCanRead: true);
+            _log.Warn("Install folder allowed non-admin writes; restoring the protected permissions.");
+            _platform.EnsureSecureDirectory(AppPaths.InstallDir, usersCanRead: true);
         }
         _settings = _store.LoadSettings();
         _memory = _store.LoadNetworks();
         _salt = NetworkFingerprint.LoadOrCreateSalt(AppPaths.SaltFile);
-        _engineInstalled = EngineFiles.Verify(AppPaths.EngineDir, out var problem);
+        _engineInstalled = _engine.VerifyInstalled(out var problem);
         if (!_engineInstalled) _log.Warn($"Engine not ready: {problem}");
         _log.Info($"PassDPI service {Version} started. Enabled={_settings.Enabled}, mode={(_settings.ManualProfileId ?? "auto")}");
     }
@@ -233,7 +236,7 @@ public sealed class Controller : IDisposable
             _network = await ResolveNetworkAsync().ConfigureAwait(false);
             if (!_settings.Enabled) { _engine.Stop(); SetState(EngineState.Off, "Disabled", "Disabled"); return; }
             // Look again if the files were bad before: antivirus may have restored them since.
-            if (!_engineInstalled) _engineInstalled = EngineFiles.Verify(AppPaths.EngineDir, out _);
+            if (!_engineInstalled) _engineInstalled = _engine.VerifyInstalled(out _);
             if (!_engineInstalled)
             {
                 SetState(EngineState.Error, "GoodbyeDPI files are missing or invalid. Reinstall PassDPI.", "EngineMissing");
@@ -243,7 +246,7 @@ public sealed class Controller : IDisposable
 
             if (_settings.ManualProfileId != null)
             {
-                var p = ProfileCatalog.Find(_settings.ManualProfileId, _settings.CustomArgs);
+                var p = _engine.Profiles.Find(_settings.ManualProfileId, _settings.CustomArgs);
                 if (p == null) { SetState(EngineState.Error, "Selected profile is invalid.", "ProfileInvalid"); return; }
                 if (await StartProfileLocked(p, $"manual profile ({reason})").ConfigureAwait(false)) MarkRunningHealthy();
                 return;
@@ -288,7 +291,7 @@ public sealed class Controller : IDisposable
                     }
                     needTest = true;
                 }
-                else if (ProfileCatalog.Find(rec.ProfileId, _settings.CustomArgs) is { } p)
+                else if (_engine.Profiles.Find(rec.ProfileId, _settings.CustomArgs) is { } p)
                 {
                     // A start failure says nothing about the profile; StartProfileLocked schedules the retry.
                     if (!await StartProfileLocked(p, $"remembered for this network ({reason})").ConfigureAwait(false)) return;
@@ -371,7 +374,7 @@ public sealed class Controller : IDisposable
             _log.Info($"Starting automatic test on {(_network?.Label ?? "unknown network")} (priority: {_settings.Priority})");
 
             var request = new TestRequest(_settings.Sites, _settings.Priority, _network?.Hash,
-                ProfileCatalog.Find(ProfileCatalog.CustomId, _settings.CustomArgs), measureSpeed);
+                _engine.Profiles.Find(ProfileCatalog.CustomId, _settings.CustomArgs), measureSpeed);
             var report = await _tester.RunAsync(request,
                 p => Push(new PipeMessage { Kind = MessageKind.Event, Event = EventType.TestProgress, Progress = p }),
                 cts.Token).ConfigureAwait(false);
@@ -474,14 +477,14 @@ public sealed class Controller : IDisposable
     private EngineProfile? SavedProfile(out bool noBlockingHere)
     {
         noBlockingHere = false;
-        if (_settings.ManualProfileId != null) return ProfileCatalog.Find(_settings.ManualProfileId, _settings.CustomArgs);
+        if (_settings.ManualProfileId != null) return _engine.Profiles.Find(_settings.ManualProfileId, _settings.CustomArgs);
         if (_network != null && _memory.Networks.TryGetValue(_network.Hash, out var rec))
         {
             if (rec.ProfileId.Length == 0) { noBlockingHere = true; return null; }
-            var p = ProfileCatalog.Find(rec.ProfileId, _settings.CustomArgs);
+            var p = _engine.Profiles.Find(rec.ProfileId, _settings.CustomArgs);
             if (p != null) return p;
         }
-        return _settings.LastProfileId != null ? ProfileCatalog.Find(_settings.LastProfileId, _settings.CustomArgs) : null;
+        return _settings.LastProfileId != null ? _engine.Profiles.Find(_settings.LastProfileId, _settings.CustomArgs) : null;
     }
 
     /// <summary>"Connect": start the saved profile now. No test and no verify-then-retest, by design.</summary>
@@ -582,7 +585,7 @@ public sealed class Controller : IDisposable
                     break;
 
                 case Command.Apply:
-                    if (req.ProfileId != null && ProfileCatalog.Find(req.ProfileId, _settings.CustomArgs) == null)
+                    if (req.ProfileId != null && _engine.Profiles.Find(req.ProfileId, _settings.CustomArgs) == null)
                         return Fail(resp, "unknown-profile");
                     _testCts?.Cancel();
                     _settings.Enabled = true;
@@ -612,7 +615,7 @@ public sealed class Controller : IDisposable
 
                 case Command.SetAutoStart:
                     if (req.Flag == null) return Fail(resp, "missing flag");
-                    ServiceControl.SetAutoStart(AppPaths.ServiceName, req.Flag.Value);
+                    _platform.Service.SetAutoStart(req.Flag.Value);
                     _log.Info($"Start with Windows: {(req.Flag.Value ? "on (Automatic)" : "off (Manual)")}");
                     break;
 
@@ -639,7 +642,7 @@ public sealed class Controller : IDisposable
                     }
                     else
                     {
-                        var parsed = ArgumentWhitelist.Validate(req.CustomArgs, out var argErr);
+                        var parsed = _engine.Profiles.ValidateCustomArgs(req.CustomArgs, out var argErr);
                         if (parsed == null) return Fail(resp, "args: " + argErr);
                         _settings.CustomArgs = string.Join(' ', parsed);
                     }
@@ -684,13 +687,13 @@ public sealed class Controller : IDisposable
     {
         _testCts?.Cancel();
         _engine.Stop();
-        Uninstall.RemoveOurWinDivertDriver(_log);
-        try { ServiceControl.Delete(AppPaths.ServiceName); _log.Info("Service marked for deletion."); }
+        _engine.RemoveSystemChanges(_log);
+        try { _platform.Service.Delete(); _log.Info("Service marked for deletion."); }
         catch (Exception ex) { _log.Warn($"Deleting service: {ex.Message}"); }
-        Uninstall.DeleteShortcut(_log);
+        _platform.DeleteShortcuts(_log);
         _log.Close();
         Uninstall.DeleteDataDir(_log);
-        Uninstall.ScheduleInstallDirRemoval(_log);
+        _platform.ScheduleInstallDirRemoval(_log);
     }
 
     // ------------------------------------------------------------------ status
@@ -716,8 +719,8 @@ public sealed class Controller : IDisposable
     {
         var active = _engine.Current;
         bool auto;
-        try { auto = ServiceControl.IsAutoStart(AppPaths.ServiceName); } catch { auto = false; }
-        var profiles = ProfileCatalog.BuiltIn.Select(p => new ProfileInfo { Id = p.Id, Name = p.Name, Arguments = p.ArgsText }).ToList();
+        try { auto = _platform.Service.IsAutoStart(); } catch { auto = false; }
+        var profiles = _engine.Profiles.BuiltIn.Select(p => new ProfileInfo { Id = p.Id, Name = p.Name, Arguments = p.ArgsText }).ToList();
         if (_settings.CustomArgs != null)
             profiles.Add(new ProfileInfo { Id = ProfileCatalog.CustomId, Name = "Custom", Arguments = _settings.CustomArgs });
         EngineProfile? saved = null;

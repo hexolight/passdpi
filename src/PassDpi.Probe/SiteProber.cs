@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Net;
-using System.Runtime.InteropServices;
+using PassDpi.Core.Platform;
 using PassDpi.Core.Protocol;
 
 namespace PassDpi.Probe;
@@ -45,7 +45,7 @@ public sealed record ProbeResult(IReadOnlyList<SiteResult> Sites)
 /// Opens HTTPS connections to the test sites, all in parallel. A site counts as reachable when the TLS handshake
 /// completes with a certificate valid for that host and the response headers arrive; bodies are never downloaded.
 /// </summary>
-public static partial class SiteProber
+public static class SiteProber
 {
     /// <summary>
     /// The one HttpClient used for everything. Connections are never reused ("Connection: close" and zero pool
@@ -74,15 +74,8 @@ public static partial class SiteProber
         return http;
     }
 
-    [LibraryImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DnsFlushResolverCacheNative();
-
-    /// <summary>Clears the Windows DNS cache so a new profile's DNS redirection is actually exercised.</summary>
-    public static void FlushDns()
-    {
-        try { DnsFlushResolverCacheNative(); } catch { /* best effort */ }
-    }
+    /// <summary>Clears the system DNS cache so a new profile's DNS redirection is actually exercised.</summary>
+    public static void FlushDns() => HostPlatform.Current.FlushDnsCache();
 
     /// <summary>One round: every site once, in parallel.</summary>
     public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct) =>

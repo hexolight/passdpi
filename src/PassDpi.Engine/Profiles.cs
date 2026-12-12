@@ -129,3 +129,19 @@ public static class ProfileCatalog
         return All.GetValueOrDefault(id);
     }
 }
+
+/// <summary><see cref="ProfileCatalog"/> (GoodbyeDPI's profiles) through the engine-neutral interface.</summary>
+public sealed class GoodbyeDpiCatalog : IProfileCatalog
+{
+    public static readonly GoodbyeDpiCatalog Instance = new();
+
+    private GoodbyeDpiCatalog() { }
+
+    public IReadOnlyList<EngineProfile> BuiltIn => ProfileCatalog.BuiltIn;
+    public IReadOnlyList<string> TestOrder => ProfileCatalog.TestOrder;
+    public string FallbackBaseId => "m5"; // the only mode that opened blocked sites without breaking others when measured
+    public EngineProfile Get(string baseId, DnsMode dns, bool blockQuic = false) => ProfileCatalog.Get(baseId, dns, blockQuic);
+    public EngineProfile WithQuicBlock(EngineProfile profile) => ProfileCatalog.WithQuicBlock(profile);
+    public EngineProfile? Find(string? id, string? customArgs) => ProfileCatalog.Find(id, customArgs);
+    public IReadOnlyList<string>? ValidateCustomArgs(string? input, out string? error) => ArgumentWhitelist.Validate(input, out error);
+}

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace PassDpi.Engine;
 
@@ -7,6 +8,7 @@ namespace PassDpi.Engine;
 /// A Windows job object with KILL_ON_JOB_CLOSE: if the service dies for any reason, Windows
 /// kills goodbyedpi.exe too, which closes its WinDivert handle and restores normal networking.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal sealed unsafe partial class JobObject : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]

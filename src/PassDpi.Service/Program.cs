@@ -1,5 +1,7 @@
+using System.Runtime.Versioning;
 using System.ServiceProcess;
 using PassDpi.Core;
+using PassDpi.Core.Platform;
 
 namespace PassDpi.Service;
 
@@ -7,6 +9,13 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        // Linux (systemd) and macOS (launchd) hosts come in later steps; until then say so instead of crashing.
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("The PassDPI service doesn't support this operating system yet.");
+            return 1;
+        }
+
         if (args.Contains("--console"))
         {
             // Developer mode: run in the foreground (must be started from an elevated prompt).
@@ -24,6 +33,7 @@ public static class Program
 }
 
 /// <summary>Windows Service wrapper. OnStart returns immediately; the work happens in the background.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class PassDpiService : ServiceBase
 {
     private readonly ServiceHost _host = new();
@@ -43,7 +53,8 @@ public sealed class PassDpiService : ServiceBase
     protected override void OnShutdown() => _host.Stop();
 }
 
-/// <summary>Wires logger, controller, pipe and network watcher together.</summary>
+/// <summary>Wires logger, controller, pipe and network watcher together. (The control pipe is Windows-only for now.)</summary>
+[SupportedOSPlatform("windows")]
 public sealed class ServiceHost
 {
     private FileLog? _log;
@@ -60,7 +71,7 @@ public sealed class ServiceHost
         if (console) _log.LineWritten += Console.WriteLine;
         try
         {
-            _controller = new Controller(_log);
+            _controller = new Controller(_log, EngineFactory.ForThisSystem(AppPaths.EngineDir, _log), HostPlatform.Current);
             _controller.LoadState();
             _pipe = new PipeServer(_controller, _log);
             _log.LineWritten += line => _pipe?.PushLog(line);

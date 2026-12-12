@@ -46,6 +46,7 @@ public sealed class ProfileTester
 
     private readonly ITestEnvironment _env;
     private readonly ILog _log;
+    private readonly IProfileCatalog _catalog;
     private Baseline? _cache;
 
     public TimeSpan BaselineLifetime { get; init; } = TimeSpan.FromMinutes(5);
@@ -54,10 +55,12 @@ public sealed class ProfileTester
 
     private sealed record Baseline(string Key, DateTime AtUtc, ProbeResult Probe, DnsReport Dns, double? Mbps, bool SpeedTried);
 
-    public ProfileTester(ITestEnvironment env, ILog log)
+    /// <param name="catalog">The engine's profiles; GoodbyeDPI's by default.</param>
+    public ProfileTester(ITestEnvironment env, ILog log, IProfileCatalog? catalog = null)
     {
         _env = env;
         _log = log;
+        _catalog = catalog ?? GoodbyeDpiCatalog.Instance;
     }
 
     public static TimeSpan TimeLimit(TestPriority p) => TimeSpan.FromSeconds(p == TestPriority.Speed ? 30 : 60);
@@ -104,7 +107,7 @@ public sealed class ProfileTester
             // 2) Candidates, lightest first. DNS redirection only if the normal DNS answers are forged.
             var dns = baseline.Dns.Verdict != DnsVerdict.Poisoned ? DnsMode.None
                 : baseline.Dns.CloudflareOk ? DnsMode.Cloudflare : DnsMode.Yandex;
-            var queue = ProfileCatalog.TestOrder.Select(id => ProfileCatalog.Get(id, dns)).ToList();
+            var queue = _catalog.TestOrder.Select(id => _catalog.Get(id, dns)).ToList();
             if (req.Custom != null) queue.Add(req.Custom);
             total = queue.Count;
 
@@ -151,9 +154,9 @@ public sealed class ProfileTester
                     baseline.Dns.Verdict == DnsVerdict.Unknown && best.Score < 1.0)
                 {
                     fallbackAdded = true;
-                    var mode = best.Score > 0 && best.Profile.Id != ProfileCatalog.CustomId ? best.Profile.BaseId : "m5";
-                    queue.Add(ProfileCatalog.Get(mode, DnsMode.Cloudflare));
-                    queue.Add(ProfileCatalog.Get(mode, DnsMode.Yandex));
+                    var mode = best.Score > 0 && best.Profile.Id != ProfileCatalog.CustomId ? best.Profile.BaseId : _catalog.FallbackBaseId;
+                    queue.Add(_catalog.Get(mode, DnsMode.Cloudflare));
+                    queue.Add(_catalog.Get(mode, DnsMode.Yandex));
                     total = queue.Count;
                     _log.Info("DNS check was inconclusive and some sites are still blocked; also trying DNS redirection.");
                 }
@@ -165,7 +168,7 @@ public sealed class ProfileTester
             {
                 var chosen = best.Profile;
                 if (await QuicBlockedAsync(best.Result, token).ConfigureAwait(false))
-                    chosen = ProfileCatalog.WithQuicBlock(chosen);
+                    chosen = _catalog.WithQuicBlock(chosen);
                 best = best with { Profile = chosen };
             }
 

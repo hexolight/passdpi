@@ -97,6 +97,21 @@ public class ArgumentWhitelistTests
     }
 
     [Fact]
+    public void GoodbyeDpi_catalog_through_the_engine_interface_matches_the_static_catalog()
+    {
+        IProfileCatalog c = GoodbyeDpiCatalog.Instance;
+        Assert.Same(ProfileCatalog.BuiltIn, c.BuiltIn);
+        Assert.Same(ProfileCatalog.TestOrder, c.TestOrder);
+        Assert.Contains(c.FallbackBaseId, c.TestOrder);
+        Assert.Equal(ProfileCatalog.Get("m5", DnsMode.Yandex, true), c.Get("m5", DnsMode.Yandex, true));
+        Assert.Equal("m9", c.WithQuicBlock(c.Get("m8", DnsMode.None)).Id);
+        Assert.Equal(ProfileCatalog.Find("m5-cfdns", null), c.Find("m5-cfdns", null));
+        Assert.Equal(new[] { "-5", "-q" }, c.ValidateCustomArgs("-5 -q", out _));
+        Assert.Null(c.ValidateCustomArgs("--blacklist x", out var err));
+        Assert.NotNull(err);
+    }
+
+    [Fact]
     public void Custom_profile_requires_valid_args()
     {
         Assert.Null(ProfileCatalog.Find("custom", null));

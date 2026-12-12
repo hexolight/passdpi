@@ -254,6 +254,32 @@ public class TestSearchTests
     }
 }
 
+public class EngineNeutralTests
+{
+    /// <summary>A made-up engine with two modes, to show the test isn't tied to GoodbyeDPI.</summary>
+    private sealed class TwoModeCatalog : IProfileCatalog
+    {
+        private static EngineProfile P(string id) => new(id, id, new[] { "--" + id });
+        public IReadOnlyList<EngineProfile> BuiltIn { get; } = new[] { P("a"), P("b") };
+        public IReadOnlyList<string> TestOrder { get; } = new[] { "a", "b" };
+        public string FallbackBaseId => "b";
+        public EngineProfile Get(string baseId, DnsMode dns, bool blockQuic = false) => P(baseId + (dns == DnsMode.None ? "" : "-dns"));
+        public EngineProfile WithQuicBlock(EngineProfile profile) => P(profile.Id + "-q");
+        public EngineProfile? Find(string? id, string? customArgs) => id == null ? null : P(id);
+        public IReadOnlyList<string>? ValidateCustomArgs(string? input, out string? error) { error = "no"; return null; }
+    }
+
+    [Fact]
+    public async Task The_test_uses_the_engine_it_is_given()
+    {
+        var net = new FakeNetwork { Opens = (p, url, _) => p?.Id == "b" || url is not (FakeNetwork.Discord or FakeNetwork.Wattpad) };
+        var r = await new ProfileTester(net, NullLog.Instance, new TwoModeCatalog())
+            .RunAsync(new TestRequest(FakeNetwork.Sites, TestPriority.Speed), _ => { }, CancellationToken.None);
+        Assert.Equal("b", r.Best!.Id);
+        Assert.Equal(new[] { "a", "b" }, net.Started);
+    }
+}
+
 public class RecoveryTests
 {
     private static readonly EngineProfile M5 = ProfileCatalog.Find("m5", null)!;

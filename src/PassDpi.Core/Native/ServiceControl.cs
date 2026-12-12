@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace PassDpi.Core.Native;
 
 /// <summary>Thin wrappers over the Service Control Manager API (advapi32).</summary>
+[SupportedOSPlatform("windows")]
 public static unsafe partial class ServiceControl
 {
     private const uint SC_MANAGER_CONNECT = 0x0001;

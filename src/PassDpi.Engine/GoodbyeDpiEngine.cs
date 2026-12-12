@@ -1,15 +1,21 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using PassDpi.Core;
 using PassDpi.Core.Native;
 
 namespace PassDpi.Engine;
 
 /// <summary>
-/// Owns the single goodbyedpi.exe child process. Event driven: no polling, the OS tells us
-/// when the process exits.
+/// GoodbyeDPI (Windows only, it needs the WinDivert driver). Owns the single goodbyedpi.exe child process.
+/// Event driven: no polling, the OS tells us when the process exits.
 /// </summary>
-public sealed class EngineRunner : IDisposable
+[SupportedOSPlatform("windows")]
+public sealed class GoodbyeDpiEngine : IEngine
 {
+    public string Name => "GoodbyeDPI";
+    public string Version => EngineManifest.Version;
+    public IProfileCatalog Profiles => GoodbyeDpiCatalog.Instance;
+
     private const string WinDivertService = "WinDivert";
     private const uint ServiceRunning = 4;
     private static readonly TimeSpan MaxStartWait = TimeSpan.FromSeconds(2.5);
@@ -29,13 +35,37 @@ public sealed class EngineRunner : IDisposable
     public EngineProfile? Current { get; private set; }
     public bool IsRunning { get { lock (_gate) return _proc is { HasExited: false }; } }
 
-    public EngineRunner(string engineDir, ILog log)
+    public GoodbyeDpiEngine(string engineDir, ILog log)
     {
         _engineDir = engineDir;
         _log = log;
     }
 
     public string ExePath => Path.Combine(_engineDir, EngineManifest.ExeName);
+
+    public bool VerifyInstalled(out string? problem) => EngineFiles.Verify(_engineDir, out problem);
+
+    /// <summary>Removes the WinDivert kernel driver service, but only if it was loaded from our folder.</summary>
+    public void RemoveSystemChanges(ILog log)
+    {
+        foreach (var name in new[] { "WinDivert", "WinDivert14" })
+        {
+            try
+            {
+                var bin = ServiceControl.GetBinaryPath(name);
+                if (bin == null) continue;
+                // Kernel driver paths look like "\??\C:\Program Files\PassDPI\engine\WinDivert64.sys".
+                if (bin.Contains(AppPaths.InstallDir + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    ServiceControl.Stop(name, TimeSpan.FromSeconds(5));
+                    ServiceControl.Delete(name);
+                    log.Info($"Removed driver service {name}");
+                }
+                else log.Info($"Driver service {name} belongs to another program ({bin}); left untouched.");
+            }
+            catch (Exception ex) { log.Warn($"Driver cleanup ({name}): {ex.Message}"); }
+        }
+    }
 
     /// <summary>
     /// Starts the engine and waits until it reports the filter active (or a short grace period

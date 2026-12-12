@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Principal;
 using PassDpi.Core;
 using PassDpi.Core.Native;
+using PassDpi.Core.Platform;
 using PassDpi.Core.Validation;
 using PassDpi.Engine;
 using PassDpi.Settings;
@@ -93,24 +94,18 @@ public static class Installer
     public static void Uninstall(ILog log)
     {
         if (!IsElevated()) throw new UnauthorizedAccessException("Administrator rights are required.");
-        try { ServiceControl.Stop(AppPaths.ServiceName, TimeSpan.FromSeconds(20)); } catch (Exception ex) { log.Warn(ex.Message); }
+        var platform = HostPlatform.Current;
+        try { platform.Service.Stop(TimeSpan.FromSeconds(20)); } catch (Exception ex) { log.Warn(ex.Message); }
 
-        var engineExe = Path.Combine(AppPaths.EngineDir, EngineManifest.ExeName);
-        foreach (var p in Process.GetProcessesByName("goodbyedpi"))
+        using (var engine = new GoodbyeDpiEngine(AppPaths.EngineDir, log))
         {
-            try
-            {
-                if (string.Equals(p.MainModule?.FileName, engineExe, StringComparison.OrdinalIgnoreCase)) p.Kill();
-            }
-            catch { }
-            finally { p.Dispose(); }
+            engine.KillOrphans(); // only processes started from our own engine folder
+            engine.RemoveSystemChanges(log);
         }
-
-        Core.Uninstall.RemoveOurWinDivertDriver(log);
-        try { ServiceControl.Delete(AppPaths.ServiceName); } catch (Exception ex) { log.Warn(ex.Message); }
-        Core.Uninstall.DeleteShortcut(log);
+        try { platform.Service.Delete(); } catch (Exception ex) { log.Warn(ex.Message); }
+        platform.DeleteShortcuts(log);
         Core.Uninstall.DeleteDataDir(log);
-        Core.Uninstall.ScheduleInstallDirRemoval(log);
+        platform.ScheduleInstallDirRemoval(log);
     }
 
     /// <summary>Resource name of the service binary embedded into PassDPI.exe by build/publish.ps1.</summary>
