@@ -9,14 +9,17 @@
 
 **English** · [Türkçe](README.tr.md)
 
-A lightweight Windows tool that gets around ISP **DPI-based site blocking** using
-[GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI). Press **Run test** and PassDPI tests
-GoodbyeDPI profiles on your connection, picks the one that works without breaking other sites, and
-remembers it per network. After that, **Connect** starts the saved profile right away, without a test.
+A lightweight tool for **Windows, Linux and macOS** that gets around ISP **DPI-based site
+blocking**. It uses a proven engine on each system:
+[GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI) on Windows,
+[zapret2](https://github.com/bol-van/zapret2) on Linux and [SpoofDPI](https://github.com/xvzc/SpoofDPI)
+on macOS. Press **Run test** and PassDPI tests profiles on your connection, picks the one that works
+without breaking other sites, and remembers it per network. After that, **Connect** starts the saved
+profile right away, without a test.
 
 - One-time administrator approval at install; after that it never asks again.
-- A small Windows service runs GoodbyeDPI in the background. When idle it uses ~0% CPU
-  (event driven, no polling).
+- A small background service (Windows service, systemd or launchd) runs the engine. When idle it uses
+  ~0% CPU (event driven, no polling).
 - A small window, no tray icon. Closing it exits the app completely.
 - Per-network memory: switch Wi-Fi and the right profile is applied (and quickly verified) automatically.
 - Turkish and English, dark and light theme.
@@ -26,6 +29,9 @@ remembers it per network. After that, **Connect** starts the saved profile right
 > lawfully where you live. Read the [legal disclaimer](DISCLAIMER.md) before use.
 
 ## How it works
+
+Shown here for Windows. Linux and macOS work the same way with their own engine and service; see
+[Linux](#linux) and [macOS](#macos) below.
 
 ```
 PassDPI.exe (UI, standard user)  ──named pipe──►  PassDPI service (LocalSystem)

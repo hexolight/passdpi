@@ -9,15 +9,16 @@
 
 [English](README.md) · **Türkçe**
 
-Servis sağlayıcıların uyguladığı **DPI tabanlı site engellerini**
-[GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI) ile aşan, hafif bir Windows aracı.
-**Test et**'e basınca PassDPI bağlantınızda GoodbyeDPI profillerini test eder, diğer siteleri
-bozmadan çalışanı seçer ve her ağ için hatırlar. Sonrasında **Bağlan**, test yapmadan kayıtlı
-profili hemen başlatır.
+Servis sağlayıcıların uyguladığı **DPI tabanlı site engellerini** aşan, **Windows, Linux ve
+macOS** için hafif bir araç. Her sistemde denenmiş bir motor kullanır: Windows'ta
+[GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI), Linux'ta
+[zapret2](https://github.com/bol-van/zapret2), macOS'ta [SpoofDPI](https://github.com/xvzc/SpoofDPI).
+**Test et**'e basınca PassDPI bağlantınızda profilleri test eder, diğer siteleri bozmadan çalışanı
+seçer ve her ağ için hatırlar. Sonrasında **Bağlan**, test yapmadan kayıtlı profili hemen başlatır.
 
 - Kurulumda bir kez yönetici izni ister, sonra bir daha sormaz.
-- GoodbyeDPI'ı küçük bir Windows servisi arka planda çalıştırır. Boştayken CPU kullanımı ~%0'dır
-  (olay tabanlı, polling yok).
+- Motoru küçük bir arka plan servisi (Windows servisi, systemd ya da launchd) çalıştırır. Boştayken
+  CPU kullanımı ~%0'dır (olay tabanlı, polling yok).
 - Küçük bir pencereden oluşur, sistem tepsisi simgesi yoktur. Pencereyi kapatınca uygulama
   tamamen kapanır.
 - Ağ başına hafıza: Wi-Fi değişince doğru profil otomatik uygulanır ve hızlıca doğrulanır.
@@ -29,6 +30,9 @@ profili hemen başlatır.
 > [yasal sorumluluk reddini](DISCLAIMER.md#türkçe) okuyun.
 
 ## Nasıl çalışır
+
+Aşağıdaki şema Windows içindir. Linux ve macOS da kendi motoru ve servisiyle aynı şekilde çalışır;
+ayrıntılar aşağıdaki [Linux](#linux) ve [macOS](#macos) bölümlerinde.
 
 ```
 PassDPI.exe (arayüz, standart kullanıcı)  ──named pipe──►  PassDPI servisi (LocalSystem)
