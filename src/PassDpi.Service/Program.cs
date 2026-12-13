@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.ServiceProcess;
 using PassDpi.Core;
@@ -9,8 +10,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        // Linux (systemd) and macOS (launchd) hosts come in later steps; until then say so instead of crashing.
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
         {
             Console.Error.WriteLine("The PassDPI service doesn't support this operating system yet.");
             return 1;
@@ -18,7 +18,7 @@ public static class Program
 
         if (args.Contains("--console"))
         {
-            // Developer mode: run in the foreground (must be started from an elevated prompt).
+            // Developer mode: run in the foreground (needs administrator/root rights).
             var host = new ServiceHost();
             host.Start(console: true);
             Console.WriteLine("PassDPI service running in console mode. Press Enter to stop.");
@@ -27,7 +27,33 @@ public static class Program
             return 0;
         }
 
-        ServiceBase.Run(new PassDpiService());
+        if (OperatingSystem.IsLinux()) return RunUnderSystemd();
+
+        if (OperatingSystem.IsWindows()) ServiceBase.Run(new PassDpiService());
+        return 0;
+    }
+
+    /// <summary>
+    /// systemd starts the process (Type=simple) and stops it with SIGTERM. Exit code 0 after an uninstall keeps
+    /// systemd from restarting it (Restart=on-failure).
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static int RunUnderSystemd()
+    {
+        if (!Core.Linux.Libc.IsRoot)
+        {
+            Console.Error.WriteLine("The PassDPI service must run as root (it is started by systemd).");
+            return 1;
+        }
+        var host = new ServiceHost();
+        using var done = new ManualResetEventSlim();
+        host.StopRequested += done.Set;
+        void OnSignal(PosixSignalContext ctx) { ctx.Cancel = true; done.Set(); }
+        using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
+        using var intr = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
+        host.Start(console: false);
+        done.Wait();
+        host.Stop();
         return 0;
     }
 }
@@ -53,8 +79,7 @@ public sealed class PassDpiService : ServiceBase
     protected override void OnShutdown() => _host.Stop();
 }
 
-/// <summary>Wires logger, controller, pipe and network watcher together. (The control pipe is Windows-only for now.)</summary>
-[SupportedOSPlatform("windows")]
+/// <summary>Wires logger, controller, control channel and network watcher together.</summary>
 public sealed class ServiceHost
 {
     private FileLog? _log;
@@ -73,7 +98,7 @@ public sealed class ServiceHost
         {
             _controller = new Controller(_log, EngineFactory.ForThisSystem(AppPaths.EngineDir, _log), HostPlatform.Current);
             _controller.LoadState();
-            _pipe = new PipeServer(_controller, _log);
+            _pipe = new PipeServer(_controller, CreateListener(_controller, _log), _log);
             _log.LineWritten += line => _pipe?.PushLog(line);
             _controller.UninstallRequested += OnUninstall;
             _pipe.Start();
@@ -89,6 +114,13 @@ public sealed class ServiceHost
             _log.Error($"Fatal during start: {ex}");
             throw;
         }
+    }
+
+    private static IControlListener CreateListener(Controller controller, ILog log)
+    {
+        if (OperatingSystem.IsWindows()) return new WindowsPipeListener(() => controller.OwnerSid, log);
+        if (OperatingSystem.IsLinux()) return new UnixSocketListener(() => controller.OwnerSid, log);
+        throw new PlatformNotSupportedException();
     }
 
     private void OnUninstall()

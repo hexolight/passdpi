@@ -616,7 +616,7 @@ public sealed class Controller : IDisposable
                 case Command.SetAutoStart:
                     if (req.Flag == null) return Fail(resp, "missing flag");
                     _platform.Service.SetAutoStart(req.Flag.Value);
-                    _log.Info($"Start with Windows: {(req.Flag.Value ? "on (Automatic)" : "off (Manual)")}");
+                    _log.Info($"Start at boot: {(req.Flag.Value ? "on (Automatic)" : "off (Manual)")}");
                     break;
 
                 case Command.SetPriority:

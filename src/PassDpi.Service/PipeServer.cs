@@ -1,22 +1,18 @@
-using System.IO.Pipes;
-using System.Runtime.Versioning;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using PassDpi.Core;
 using PassDpi.Core.Protocol;
 
 namespace PassDpi.Service;
 
 /// <summary>
-/// Control pipe. The DACL allows only the installing user (and SYSTEM); network logons are
-/// explicitly denied. Requests are parsed into the closed <see cref="Command"/> set.
+/// The control channel's protocol: requests are parsed into the closed <see cref="Command"/> set, and status/log
+/// events are pushed to every connected client. Who may connect is decided by the <see cref="IControlListener"/>.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class PipeServer : IDisposable
 {
-    private const int MaxClients = 4;
+    public const int MaxClients = 4;
 
     private readonly Controller _controller;
+    private readonly IControlListener _listener;
     private readonly ILog _log;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _slots = new(MaxClients, MaxClients);
@@ -26,70 +22,37 @@ public sealed class PipeServer : IDisposable
 
     private sealed class Client
     {
-        public required NamedPipeServerStream Stream;
+        public required Stream Stream;
         public readonly SemaphoreSlim WriteLock = new(1, 1);
     }
 
-    public PipeServer(Controller controller, ILog log)
+    public PipeServer(Controller controller, IControlListener listener, ILog log)
     {
         _controller = controller;
+        _listener = listener;
         _log = log;
         _controller.Broadcast += m => _ = BroadcastAsync(m);
     }
 
     public void Start() => _acceptLoop = Task.Run(AcceptLoopAsync);
 
-    internal static PipeSecurity BuildSecurity(string ownerSid)
-    {
-        var sec = new PipeSecurity();
-        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-        var network = new SecurityIdentifier(WellKnownSidType.NetworkSid, null);
-        sec.AddAccessRule(new PipeAccessRule(network, PipeAccessRights.FullControl, AccessControlType.Deny));
-        sec.AddAccessRule(new PipeAccessRule(system, PipeAccessRights.FullControl, AccessControlType.Allow));
-        // The creating account needs CreateNewInstance for the 2nd..Nth instances (SYSTEM as a service).
-        var self = WindowsIdentity.GetCurrent().User;
-        if (self != null && self != system)
-            sec.AddAccessRule(new PipeAccessRule(self, PipeAccessRights.FullControl, AccessControlType.Allow));
-
-        SecurityIdentifier owner;
-        try { owner = new SecurityIdentifier(ownerSid); }
-        catch (Exception) { owner = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null); }
-        sec.AddAccessRule(new PipeAccessRule(owner, PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize, AccessControlType.Allow));
-        return sec;
-    }
-
     private async Task AcceptLoopAsync()
     {
-        var first = true;
         while (!_cts.IsCancellationRequested)
         {
-            NamedPipeServerStream? server = null;
             try
             {
                 await _slots.WaitAsync(_cts.Token).ConfigureAwait(false);
-                var options = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None);
-                server = NamedPipeServerStreamAcl.Create(AppPaths.PipeName, PipeDirection.InOut, MaxClients,
-                    PipeTransmissionMode.Byte, options, 4096, 4096, BuildSecurity(_controller.OwnerSid));
-                first = false;
-                await server.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
-                var client = new Client { Stream = server };
-                server = null;
+                Stream stream;
+                try { stream = await _listener.AcceptAsync(_cts.Token).ConfigureAwait(false); }
+                catch { _slots.Release(); throw; }
+                var client = new Client { Stream = stream };
                 _ = Task.Run(() => ServeAsync(client));
             }
-            catch (OperationCanceledException) { server?.Dispose(); break; }
-            catch (UnauthorizedAccessException) when (first)
-            {
-                // FirstPipeInstance failed: someone else already owns this pipe name (squatting).
-                _log.Error("Another process already created the control pipe. Refusing to share it; retrying in 10 s.");
-                server?.Dispose();
-                _slots.Release();
-                try { await Task.Delay(10000, _cts.Token).ConfigureAwait(false); } catch { break; }
-            }
+            catch (OperationCanceledException) { break; }
             catch (Exception ex)
             {
-                _log.Warn($"Pipe accept error: {ex.Message}");
-                server?.Dispose();
-                _slots.Release();
+                _log.Warn($"Control channel accept error: {ex.Message}");
                 try { await Task.Delay(1000, _cts.Token).ConfigureAwait(false); } catch { break; }
             }
         }
@@ -102,7 +65,7 @@ public sealed class PipeServer : IDisposable
         var chunk = new byte[4096];
         try
         {
-            while (!_cts.IsCancellationRequested && c.Stream.IsConnected)
+            while (!_cts.IsCancellationRequested)
             {
                 var line = await MessageFraming.ReadLineAsync(c.Stream, buffer, chunk, _cts.Token).ConfigureAwait(false);
                 if (line == null) break;
@@ -157,5 +120,6 @@ public sealed class PipeServer : IDisposable
         lock (_gate)
             foreach (var c in _clients) { try { c.Stream.Dispose(); } catch { } }
         try { _acceptLoop?.Wait(2000); } catch { }
+        _listener.Dispose();
     }
 }

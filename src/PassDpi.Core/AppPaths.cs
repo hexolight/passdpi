@@ -2,31 +2,38 @@ namespace PassDpi.Core;
 
 /// <summary>
 /// Every on-disk location PassDPI uses. These are fixed and never come from
-/// user input or the pipe, so the SYSTEM service can only ever touch these folders.
+/// user input or the control channel, so the privileged service can only ever touch these folders.
 /// </summary>
 public static class AppPaths
 {
     public const string ServiceName = "PassDPI";
     public const string ServiceDisplayName = "PassDPI";
-    public const string ServiceDescription = "Runs GoodbyeDPI with the profile that works on the current network. Controlled by the PassDPI app.";
+    public const string ServiceDescription = "Runs the DPI bypass engine with the profile that works on the current network. Controlled by the PassDPI app.";
     public const string PipeName = "PassDPI.Control.v1";
 
-    public const string ServiceExeName = "PassDpi.Service.exe";
-    public const string AppExeName = "PassDPI.exe";
+    /// <summary>systemd unit name on Linux.</summary>
+    public const string LinuxUnitName = "passdpi.service";
 
-    /// <summary>C:\Program Files\PassDPI — binaries, writable only by Administrators/SYSTEM.</summary>
-    public static string InstallDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PassDPI");
+    public static string ServiceExeName => OperatingSystem.IsWindows() ? "PassDpi.Service.exe" : "passdpi-service";
+    public static string AppExeName => OperatingSystem.IsWindows() ? "PassDPI.exe" : "passdpi";
 
-    /// <summary>C:\Program Files\PassDPI\engine — goodbyedpi.exe + WinDivert.</summary>
+    /// <summary>
+    /// Binaries, writable only by administrators/root: C:\Program Files\PassDPI on Windows, /opt/passdpi on Linux.
+    /// </summary>
+    public static string InstallDir => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PassDPI")
+        : "/opt/passdpi";
+
+    /// <summary>The engine's files (goodbyedpi.exe + WinDivert, or nfqws2 + its Lua scripts).</summary>
     public static string EngineDir => Path.Combine(InstallDir, "engine");
 
     public static string ServiceExePath => Path.Combine(InstallDir, ServiceExeName);
     public static string AppExePath => Path.Combine(InstallDir, AppExeName);
 
-    /// <summary>C:\ProgramData\PassDPI — settings, network memory, logs (protected ACL).</summary>
-    public static string DataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PassDPI");
+    /// <summary>Settings, network memory, logs (protected): C:\ProgramData\PassDPI or /var/lib/passdpi.</summary>
+    public static string DataDir => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PassDPI")
+        : "/var/lib/passdpi";
 
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string NetworksFile => Path.Combine(DataDir, "networks.json");
@@ -37,6 +44,17 @@ public static class AppPaths
     public static string UserPrefsDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PassDPI");
 
-    public static string StartMenuShortcut =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "PassDPI.lnk");
+    public static string StartMenuShortcut => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "PassDPI.lnk")
+        : "/usr/share/applications/passdpi.desktop";
+
+    // ------------------------------------------------------------------ Linux only
+
+    /// <summary>Folder of the control socket; created by systemd (RuntimeDirectory), owned by root.</summary>
+    public const string LinuxRuntimeDir = "/run/passdpi";
+    public const string LinuxSocketPath = LinuxRuntimeDir + "/control.sock";
+    public const string LinuxUnitFile = "/etc/systemd/system/" + LinuxUnitName;
+    /// <summary>Lets only the installing user start/stop passdpi.service without a password prompt.</summary>
+    public const string LinuxPolkitRule = "/etc/polkit-1/rules.d/50-passdpi.rules";
+    public const string LinuxIconFile = "/usr/share/icons/hicolor/256x256/apps/passdpi.png";
 }

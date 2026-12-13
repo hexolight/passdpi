@@ -27,7 +27,7 @@ public static class Program
 
     private static int RunSetup(string[] args)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!Installer.IsSupported)
         {
             SetupError = "This operating system isn't supported yet.";
             return 1;
@@ -40,16 +40,18 @@ public static class Program
                 Installer.Uninstall(log);
                 return 0;
             }
-            var sid = ArgValue(args, "--owner-sid") ?? throw new ArgumentException("--owner-sid missing");
+            var owner = ArgValue(args, "--owner") ?? ArgValue(args, "--owner-sid") ?? throw new ArgumentException("--owner missing");
             var folder = ArgValue(args, "--engine-folder");
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            Installer.InstallAsync(sid, folder, log, cts.Token).GetAwaiter().GetResult();
+            Installer.InstallAsync(owner, folder, log, cts.Token).GetAwaiter().GetResult();
             return 0;
         }
         catch (Exception ex)
         {
             var details = string.Join(Environment.NewLine, log.Lines.TakeLast(12));
             SetupError = $"{ex.Message}{Environment.NewLine}{Environment.NewLine}{details}";
+            // Linux: pkexec runs us without access to the user's display, so the app that started us shows it.
+            if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine(SetupError); Environment.Exit(1); }
             return 1;
         }
     }

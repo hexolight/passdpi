@@ -112,6 +112,28 @@ Later you can open PassDPI from the Start menu.
 > GoodbyeDPI and WinDivert as "riskware" or "hacktool", because they intercept network packets.
 > This is expected for this kind of tool. Build from source if you prefer.
 
+### Linux
+
+PassDPI on Linux uses [zapret2](https://github.com/bol-van/zapret2) (`nfqws2`) instead of
+GoodbyeDPI. It needs systemd, nftables (the `nft` command) and polkit (`pkexec`); x86-64 and ARM64
+are supported.
+
+1. Download `PassDPI-<version>-linux-x64` (or `-linux-arm64`), make it executable and run it:
+   `chmod +x PassDPI-*-linux-x64 && ./PassDPI-*-linux-x64`
+2. Click **Install**. Your desktop asks for your password once (polkit).
+   - PassDPI is copied to `/opt/passdpi` (owned by root).
+   - zapret2 `1.0.8` is downloaded from the official GitHub release; the archive and each file taken
+     from it (`nfqws2`, `zapret-lib.lua`, `zapret-antidpi.lua`) are checked against pinned SHA-256
+     hashes. They go to `/opt/passdpi/engine`.
+   - A `passdpi.service` systemd unit is registered and started, a menu entry is added, and a polkit
+     rule lets **only you** start and stop that one service without a password.
+3. Press **Run test** as on Windows.
+
+While the engine runs, PassDPI adds its own nftables table, `inet passdpi`. It sends only the first
+packets of each HTTP/HTTPS connection to nfqws2 and, for the DNS and QUIC add-ons, redirects DNS or
+rejects QUIC. Stopping the engine deletes the table; no other firewall rule is touched. On a virtual
+machine with NAT networking the bypass usually can't work; use bridged networking.
+
 ### Settings
 
 - **Start with Windows.** Switches the service between Automatic and Manual start. When it is
@@ -141,6 +163,19 @@ The service runs as LocalSystem, so it is designed to give a standard user nothi
 - GoodbyeDPI runs in a Windows job object. If the service dies, the engine dies with it and normal
   networking is restored.
 - PassDPI never touches Defender, firewall rules, system DNS settings or any other system setting.
+
+On Linux the same rules apply with Linux mechanisms:
+
+- The service runs as root under systemd. `/opt/passdpi` and `/var/lib/passdpi` belong to root and
+  can't be written by anyone else (data is `0700`); the engine refuses to start if any folder on the
+  path to its files is writable by a non-root user.
+- The control channel is a Unix socket in `/run/passdpi`, which only root can write. The service
+  reads each client's identity from the kernel (`SO_PEERCRED`) and accepts only the installing user
+  and root. The app checks the other end is root and is the `passdpi.service` main process.
+- nfqws2 drops its root rights after start-up (its own sandbox). Custom arguments accept only
+  profile filters and `--lua-desync` calls to zapret-antidpi.lua functions; anything that reads a file
+  (`@file`, `--hostlist=`), runs Lua (`--lua-init`, `luaexec`) or changes how nfqws2 runs is rejected.
+- Firewall changes are limited to PassDPI's own `inet passdpi` nftables table.
 
 ## Build
 

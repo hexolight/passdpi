@@ -29,12 +29,10 @@ jobs:
       - name: Test
         run: dotnet test tests/PassDpi.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
 
-      # Keeps the shared code and the service portable; nothing is published for these yet.
-      - name: Compile service and app for Linux and macOS
+      # Keeps the shared code portable to macOS; nothing is published for it yet.
+      - name: Compile service and app for macOS
         run: |
-          dotnet build src/PassDpi.Service -c Release -r linux-x64
           dotnet build src/PassDpi.Service -c Release -r osx-arm64
-          dotnet build src/PassDpi.App -c Release -r linux-x64
           dotnet build src/PassDpi.App -c Release -r osx-arm64
 
       - name: Publish
@@ -50,9 +48,30 @@ jobs:
             artifacts/*.exe
             artifacts/*.sha256
 
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_type }}" -eq "tag" ? "${{ github.ref_name }}".TrimStart('v') : ""
+          ./build/publish.ps1 -Version $v -Runtime linux-x64
+          ./build/publish.ps1 -Version $v -Runtime linux-arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PassDPI-linux
+          path: artifacts/PassDPI-*-linux-*
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,9 +79,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: PassDPI-win-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: PassDPI-linux
       - uses: softprops/action-gh-release@v3
         with:
           draft: true
-          files: |
-            *.exe
-            *.sha256
+          files: PassDPI-*

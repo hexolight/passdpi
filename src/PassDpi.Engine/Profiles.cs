@@ -23,7 +23,10 @@ public enum ProfileTraits
 
 public enum DnsMode { None, Cloudflare, Yandex }
 
-public sealed record EngineProfile(string Id, string Name, IReadOnlyList<string> Args, ProfileTraits Traits = ProfileTraits.None)
+/// <param name="Dns">Which resolver DNS queries are redirected to. GoodbyeDPI does it itself (its flags are in
+/// <paramref name="Args"/>); on Linux the engine adds a firewall rule for it.</param>
+public sealed record EngineProfile(string Id, string Name, IReadOnlyList<string> Args, ProfileTraits Traits = ProfileTraits.None,
+    DnsMode Dns = DnsMode.None)
 {
     public string ArgsText => string.Join(' ', Args);
 
@@ -112,7 +115,7 @@ public static class ProfileCatalog
                         | (mode != DnsMode.None ? ProfileTraits.DnsRedirect : 0) | (quic ? ProfileTraits.BlocksQuic : 0);
                     var args = m.Args.Concat(dns.Args).Concat(quic ? new[] { "-q" } : Array.Empty<string>()).ToList();
                     var id = m.Id + dns.Suffix + (quic ? "-q" : "");
-                    all[id] = new EngineProfile(id, m.Label + dns.Label + (quic ? " + QUIC block" : ""), args, traits);
+                    all[id] = new EngineProfile(id, m.Label + dns.Label + (quic ? " + QUIC block" : ""), args, traits, mode);
                 }
         return all;
     }

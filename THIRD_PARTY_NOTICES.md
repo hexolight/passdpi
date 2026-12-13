@@ -29,6 +29,15 @@ GoodbyeDPI itself bundles code under these licenses (see its `licenses/` folder)
 - Used as: `WinDivert.dll` and the signed kernel driver `WinDivert64.sys`, loaded by
   `goodbyedpi.exe`. PassDPI does not link against WinDivert.
 
+## zapret2 (Linux)
+
+- Project: https://github.com/bol-van/zapret2
+- Copyright: bol-van and zapret2 contributors
+- License: MIT (`docs/LICENSE.txt` in the release, copied to `/opt/passdpi/engine/licenses/LICENSE-zapret2.txt`)
+- Used as: on Linux only, `nfqws2` and the `zapret-lib.lua` / `zapret-antidpi.lua` scripts from the
+  official release `v1.0.8` (`zapret2-v1.0.8.tar.gz`), downloaded at install time, SHA-256 verified
+  and run unmodified as a child process.
+
 ## .NET
 
 - Microsoft .NET runtime and libraries (bundled in the self-contained executables)

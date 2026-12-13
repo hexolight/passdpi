@@ -115,6 +115,28 @@ Sonraki seferlerde PassDPI'ı Başlat menüsünden açabilirsiniz.
 > "riskware" ya da "hacktool" olarak işaretler. Bu tür araçlar için bu beklenen bir durumdur.
 > İsterseniz kaynak koddan kendiniz derleyebilirsiniz.
 
+### Linux
+
+Linux'ta PassDPI, GoodbyeDPI yerine [zapret2](https://github.com/bol-van/zapret2) (`nfqws2`)
+kullanır. systemd, nftables (`nft` komutu) ve polkit (`pkexec`) gerekir. x86-64 ve ARM64 desteklenir.
+
+1. `PassDPI-<sürüm>-linux-x64` (ya da `-linux-arm64`) dosyasını indirin, çalıştırılabilir yapıp açın:
+   `chmod +x PassDPI-*-linux-x64 && ./PassDPI-*-linux-x64`
+2. **Kur**'a tıklayın. Masaüstünüz bir kez parolanızı sorar (polkit).
+   - PassDPI `/opt/passdpi` klasörüne kopyalanır (sahibi root).
+   - zapret2 `1.0.8` resmi GitHub release'inden indirilir. Arşiv ve içinden alınan her dosya
+     (`nfqws2`, `zapret-lib.lua`, `zapret-antidpi.lua`) sabit SHA-256 değerleriyle doğrulanır ve
+     `/opt/passdpi/engine` klasörüne konur.
+   - `passdpi.service` systemd birimi kaydedilip başlatılır, menüye kısayol eklenir. Bir polkit kuralı
+     **yalnızca sizin** bu tek servisi parolasız başlatıp durdurmanıza izin verir.
+3. Windows'taki gibi **Test et**'e basın.
+
+Motor çalışırken PassDPI kendi nftables tablosunu (`inet passdpi`) ekler. Bu tablo her HTTP/HTTPS
+bağlantısının yalnızca ilk paketlerini nfqws2'ye gönderir; DNS ve QUIC eklentileri için DNS'i
+yönlendirir ya da QUIC'i reddeder. Motor durunca tablo silinir; başka hiçbir güvenlik duvarı kuralına
+dokunulmaz. NAT ağıyla çalışan sanal makinelerde atlatma genellikle işe yaramaz; köprü (bridged) ağ
+kullanın.
+
 ### Ayarlar
 
 - **Windows ile başlat.** Servisin başlangıç türünü Otomatik ve El ile arasında değiştirir.
@@ -147,6 +169,21 @@ açık bırakmayacak şekilde tasarlandı:
   kapanır ve normal ağ bağlantısı geri gelir.
 - PassDPI; Defender'a, güvenlik duvarı kurallarına, sistem DNS ayarlarına ya da başka herhangi bir
   sistem ayarına dokunmaz.
+
+Linux'ta aynı kurallar Linux araçlarıyla uygulanır:
+
+- Servis systemd altında root olarak çalışır. `/opt/passdpi` ve `/var/lib/passdpi` root'a aittir ve
+  başkası yazamaz (veri klasörü `0700`). Motor dosyalarına giden yoldaki herhangi bir klasöre root
+  dışında biri yazabiliyorsa motor başlamaz.
+- Kontrol kanalı, yalnızca root'un yazabildiği `/run/passdpi` içindeki bir Unix soketidir. Servis her
+  istemcinin kimliğini çekirdekten (`SO_PEERCRED`) okur ve yalnızca kurulumu yapan kullanıcıyı ve
+  root'u kabul eder. Uygulama da karşı tarafın root olduğunu ve `passdpi.service` ana süreci olduğunu
+  kontrol eder.
+- nfqws2 başladıktan sonra root yetkisini bırakır (kendi korumalı alanı). Özel argümanlarda yalnızca
+  profil filtreleri ve zapret-antidpi.lua fonksiyonlarına `--lua-desync` çağrıları kabul edilir. Dosya
+  okuyan (`@dosya`, `--hostlist=`), Lua çalıştıran (`--lua-init`, `luaexec`) ya da nfqws2'nin çalışma
+  biçimini değiştiren her şey reddedilir.
+- Güvenlik duvarı değişiklikleri yalnızca PassDPI'ın kendi `inet passdpi` nftables tablosuyla sınırlıdır.
 
 ## Derleme
 

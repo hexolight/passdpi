@@ -74,6 +74,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand CancelTestCommand { get; }
     public RelayCommand InstallCommand { get; }
     public RelayCommand InstallFromFolderCommand { get; }
+    public bool CanInstallFromFolder => _platform?.CanInstallFromFolder == true;
     public RelayCommand StartServiceCommand { get; }
     public RelayCommand ApplyProfileCommand { get; }
     public RelayCommand AutoModeCommand { get; }
@@ -465,7 +466,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private async Task InstallAsync(string? engineFolder)
     {
         if (_platform?.CurrentUserId is not { } owner) return;
-        var args = new List<string> { "--install", "--owner-sid", owner };
+        var args = new List<string> { "--install", "--owner", owner };
         if (engineFolder != null) { args.Add("--engine-folder"); args.Add(engineFolder); }
 
         _client?.Dispose(); _client = null;
@@ -474,7 +475,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var code = await _platform.RunElevatedAsync(args);
         Connection = Conn.Connecting;
         if (code == -1223) ShowBanner(L["Svc.InstallCancelled"], true);
-        else if (code != 0) ShowBanner(L.F("Svc.InstallFailed", code), true);
+        else if (code != 0)
+        {
+            ShowBanner(L.F("Svc.InstallFailed", code), true);
+            if (_platform.LastElevatedError is { } error) await _host.InfoAsync(error);
+        }
 
         for (var i = 0; i < 20 && !IsConnected; i++) { await TryConnectAsync(); if (!IsConnected) await Task.Delay(500); }
         if (!IsConnected) _retry.Start();
@@ -495,7 +500,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _retry.Stop();
             Connection = Conn.Working;
             ok = await _platform.RunElevatedAsync(["--uninstall"]) == 0;
-            if (!ok) { Connection = Conn.Connecting; _retry.Start(); }
+            if (!ok)
+            {
+                Connection = Conn.Connecting;
+                _retry.Start();
+                if (_platform.LastElevatedError is { } error) await _host.InfoAsync(error);
+            }
         }
         if (!ok) return;
 

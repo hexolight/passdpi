@@ -3,6 +3,8 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- The tests also exercise pure Linux helpers (rule text, parsers) that are marked linux-only. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
@@ -14,5 +16,6 @@
     <ProjectReference Include="..\..\src\PassDpi.Engine\PassDpi.Engine.csproj" />
     <ProjectReference Include="..\..\src\PassDpi.Settings\PassDpi.Settings.csproj" />
     <ProjectReference Include="..\..\src\PassDpi.Probe\PassDpi.Probe.csproj" />
+    <ProjectReference Include="..\..\src\PassDpi.Setup\PassDpi.Setup.csproj" />
   </ItemGroup>
 </Project>

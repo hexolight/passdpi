@@ -1,11 +1,4 @@
-using System.Diagnostics;
-using System.Security.Principal;
 using PassDpi.Core;
-using PassDpi.Core.Native;
-using PassDpi.Core.Platform;
-using PassDpi.Core.Validation;
-using PassDpi.Engine;
-using PassDpi.Settings;
 
 namespace PassDpi.Setup;
 
@@ -15,136 +8,49 @@ public sealed class ListLog : ILog
     public void Write(LogLevel level, string message) => Lines.Add($"{level}: {message}");
 }
 
-/// <summary>
-/// Runs in the elevated copy of PassDPI.exe (started once with UAC). Copies binaries to
-/// Program Files, gets the verified engine, creates the LocalSystem service and starts it.
-/// </summary>
-[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+/// <summary>Install and uninstall, run once with administrator/root rights. Picks the steps for this system.</summary>
 public static class Installer
 {
-    public static bool IsElevated()
-    {
-        using var id = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
-    }
-
-    /// <param name="ownerSid">SID of the non-elevated user who clicked Install (only they may use the pipe).</param>
-    /// <param name="engineFolder">Optional existing GoodbyeDPI folder (only the pinned version is accepted).</param>
-    public static async Task InstallAsync(string ownerSid, string? engineFolder, ILog log, CancellationToken ct)
-    {
-        if (!IsElevated()) throw new UnauthorizedAccessException("Administrator rights are required.");
-        _ = new SecurityIdentifier(ownerSid); // throws on malformed SID
-
-        var sourceDir = Path.GetDirectoryName(Environment.ProcessPath)!;
-        var runningFromInstallDir = string.Equals(Path.GetFullPath(sourceDir).TrimEnd('\\'),
-            Path.GetFullPath(AppPaths.InstallDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        var serviceBytes = runningFromInstallDir ? null : ReadServiceBinary(sourceDir)
-            ?? throw new FileNotFoundException(
-                $"{AppPaths.ServiceExeName} is neither embedded in {AppPaths.AppExeName} nor next to it.");
-
-        // 1) Stop an existing service so its exe can be replaced; keep settings.
-        var existed = ServiceControl.Exists(AppPaths.ServiceName);
-        var wasAuto = existed && ServiceControl.IsAutoStart(AppPaths.ServiceName);
-        if (existed)
-        {
-            log.Info("Stopping existing service");
-            ServiceControl.Stop(AppPaths.ServiceName, TimeSpan.FromSeconds(20));
-        }
-
-        // 2) Protected folders.
-        SecureDirectory.Ensure(AppPaths.InstallDir, usersCanRead: true);
-        SecureDirectory.Ensure(AppPaths.DataDir, usersCanRead: false);
-
-        // 3) Binaries (read into memory, then write: the bytes we copy are the bytes we read).
-        if (!runningFromInstallDir)
-        {
-            WriteFile(File.ReadAllBytes(Environment.ProcessPath!), AppPaths.AppExePath);
-            WriteFile(serviceBytes!, AppPaths.ServiceExePath);
-            log.Info("Copied PassDPI binaries to " + AppPaths.InstallDir);
-        }
-
-        // 4) Engine.
-        if (!string.IsNullOrWhiteSpace(engineFolder))
-            EngineFiles.InstallFromFolder(engineFolder, AppPaths.EngineDir, log);
-        else if (!EngineFiles.Verify(AppPaths.EngineDir, out _))
-            await EngineFiles.InstallFromGitHubAsync(AppPaths.EngineDir, log, ct).ConfigureAwait(false);
-        else
-            log.Info("Engine already installed and verified.");
-
-        // 5) Settings: record the owner, keep everything else.
-        var store = new SettingsStore();
-        var settings = store.LoadSettings();
-        settings.OwnerSid = ownerSid;
-        if (settings.Sites.Count == 0) settings.Sites = SiteValidator.Defaults();
-        store.SaveSettings(settings);
-
-        // 6) Service (LocalSystem). Fresh installs start with Windows by default.
-        ServiceControl.InstallOrUpdate(AppPaths.ServiceName, AppPaths.ServiceDisplayName, AppPaths.ServiceDescription,
-            AppPaths.ServiceExePath, autoStart: !existed || wasAuto, ownerSid);
-        log.Info("Service registered");
-
-        // 7) Start menu shortcut (all users).
-        try { Shortcut.Create(AppPaths.StartMenuShortcut, AppPaths.AppExePath, "PassDPI"); }
-        catch (Exception ex) { log.Warn($"Shortcut: {ex.Message}"); }
-
-        ServiceControl.Start(AppPaths.ServiceName);
-        log.Info("Service started");
-    }
-
-    /// <summary>Elevated removal, used when the service can't be asked to uninstall itself.</summary>
-    public static void Uninstall(ILog log)
-    {
-        if (!IsElevated()) throw new UnauthorizedAccessException("Administrator rights are required.");
-        var platform = HostPlatform.Current;
-        try { platform.Service.Stop(TimeSpan.FromSeconds(20)); } catch (Exception ex) { log.Warn(ex.Message); }
-
-        using (var engine = new GoodbyeDpiEngine(AppPaths.EngineDir, log))
-        {
-            engine.KillOrphans(); // only processes started from our own engine folder
-            engine.RemoveSystemChanges(log);
-        }
-        try { platform.Service.Delete(); } catch (Exception ex) { log.Warn(ex.Message); }
-        platform.DeleteShortcuts(log);
-        Core.Uninstall.DeleteDataDir(log);
-        platform.ScheduleInstallDirRemoval(log);
-    }
-
-    /// <summary>Resource name of the service binary embedded into PassDPI.exe by build/publish.ps1.</summary>
+    /// <summary>Resource name of the service binary embedded into the app by the publish script.</summary>
     public const string EmbeddedServiceResource = "PassDpi.Service.exe";
 
-    /// <summary>
-    /// The release ships as one PassDPI.exe with the (trimmed) service exe embedded in it, so it is
-    /// extracted from our own image: the same trust as the running exe. Dev builds fall back to a sibling file.
-    /// </summary>
-    private static byte[]? ReadServiceBinary(string sourceDir)
+    /// <summary>Resource name of the app icon (an .ico whose largest image is a PNG), used for the Linux menu entry.</summary>
+    public const string EmbeddedIconResource = "PassDpi.Icon.ico";
+
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+
+    /// <param name="owner">The user who clicked Install (Windows SID or Linux uid); only they may use the service.</param>
+    /// <param name="engineFolder">Windows only: an existing GoodbyeDPI folder.</param>
+    public static Task InstallAsync(string owner, string? engineFolder, ILog log, CancellationToken ct)
     {
-        var asm = System.Reflection.Assembly.GetEntryAssembly();
-        using (var s = asm?.GetManifestResourceStream(EmbeddedServiceResource))
-        {
-            if (s != null)
-            {
-                using var ms = new MemoryStream();
-                s.CopyTo(ms);
-                return ms.ToArray();
-            }
-        }
-        var sibling = Path.Combine(sourceDir, AppPaths.ServiceExeName);
-        return File.Exists(sibling) ? File.ReadAllBytes(sibling) : null;
+        if (OperatingSystem.IsWindows()) return WindowsInstaller.InstallAsync(owner, engineFolder, log, ct);
+        if (OperatingSystem.IsLinux()) return LinuxInstaller.InstallAsync(owner, log, ct);
+        throw new PlatformNotSupportedException();
     }
 
-    private static void WriteFile(byte[] bytes, string dst)
+    public static void Uninstall(ILog log)
     {
-        var tmp = dst + ".new";
-        var old = dst + ".old";
-        File.WriteAllBytes(tmp, bytes);
-        try { if (File.Exists(old)) File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        // A running exe can't be overwritten but can be renamed; move it aside first.
-        if (File.Exists(dst))
-        {
-            try { File.Delete(dst); }
-            catch (IOException) { File.Move(dst, old, overwrite: true); }
-            catch (UnauthorizedAccessException) { File.Move(dst, old, overwrite: true); }
-        }
-        File.Move(tmp, dst, overwrite: true);
+        if (OperatingSystem.IsWindows()) WindowsInstaller.Uninstall(log);
+        else if (OperatingSystem.IsLinux()) LinuxInstaller.Uninstall(log);
+        else throw new PlatformNotSupportedException();
     }
+
+    /// <summary>
+    /// The release ships as one app file with the (trimmed) service embedded in it, so it is extracted from our own
+    /// image: the same trust as the running app. Dev builds fall back to a sibling file.
+    /// </summary>
+    internal static byte[]? ReadServiceBinary(string sourceDir) =>
+        ReadResource(EmbeddedServiceResource) ?? ReadIfExists(Path.Combine(sourceDir, AppPaths.ServiceExeName));
+
+    internal static byte[]? ReadResource(string name)
+    {
+        var asm = System.Reflection.Assembly.GetEntryAssembly();
+        using var s = asm?.GetManifestResourceStream(name);
+        if (s == null) return null;
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    private static byte[]? ReadIfExists(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
 }

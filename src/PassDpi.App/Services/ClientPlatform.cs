@@ -23,17 +23,33 @@ public interface IClientPlatform
 
     /// <summary>Runs this program again with administrator rights and waits. -1223: the user declined.</summary>
     Task<int> RunElevatedAsync(IReadOnlyList<string> args);
+
+    /// <summary>The error the last elevated run reported, if it couldn't show it itself (Linux).</summary>
+    string? LastElevatedError { get; }
+
+    /// <summary>Whether the engine can be installed from a folder the user picks (GoodbyeDPI on Windows).</summary>
+    bool CanInstallFromFolder { get; }
 }
 
 public static class ClientPlatform
 {
     /// <summary>Null on systems the UI doesn't support yet.</summary>
-    public static IClientPlatform? Current { get; } = OperatingSystem.IsWindows() ? new WindowsClientPlatform() : null;
+    public static IClientPlatform? Current { get; } = Create();
+
+    private static IClientPlatform? Create()
+    {
+        if (OperatingSystem.IsWindows()) return new WindowsClientPlatform();
+        if (OperatingSystem.IsLinux()) return new LinuxClientPlatform();
+        return null;
+    }
 }
 
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsClientPlatform : IClientPlatform
 {
+    public string? LastElevatedError => null;
+    public bool CanInstallFromFolder => true;
+
     public IServiceControl Service => HostPlatform.Current.Service;
 
     public string? CurrentUserId

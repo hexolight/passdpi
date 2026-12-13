@@ -281,6 +281,7 @@
                             <Button HorizontalAlignment="Stretch" Command="{Binding InstallCommand}"
                                     Content="{app:T Svc.Reinstall}" IsVisible="{Binding IsStopped}"/>
                             <Button Classes="ghost" HorizontalAlignment="Stretch" Command="{Binding InstallFromFolderCommand}"
+                                    IsVisible="{Binding CanInstallFromFolder}"
                                     Content="{app:T Svc.InstallFromFolder}"/>
                         </StackPanel>
                     </StackPanel>
