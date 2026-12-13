@@ -10,7 +10,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
         {
             Console.Error.WriteLine("The PassDPI service doesn't support this operating system yet.");
             return 1;
@@ -27,22 +27,23 @@ public static class Program
             return 0;
         }
 
-        if (OperatingSystem.IsLinux()) return RunUnderSystemd();
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) return RunAsDaemon();
 
         if (OperatingSystem.IsWindows()) ServiceBase.Run(new PassDpiService());
         return 0;
     }
 
     /// <summary>
-    /// systemd starts the process (Type=simple) and stops it with SIGTERM. Exit code 0 after an uninstall keeps
-    /// systemd from restarting it (Restart=on-failure).
+    /// systemd (Type=simple) or launchd starts the process and stops it with SIGTERM. Exit code 0 after an uninstall
+    /// keeps either from restarting it (Restart=on-failure, KeepAlive only after a crash).
     /// </summary>
     [SupportedOSPlatform("linux")]
-    private static int RunUnderSystemd()
+    [SupportedOSPlatform("macos")]
+    private static int RunAsDaemon()
     {
-        if (!Core.Linux.Libc.IsRoot)
+        if (!Core.Unix.Libc.IsRoot)
         {
-            Console.Error.WriteLine("The PassDPI service must run as root (it is started by systemd).");
+            Console.Error.WriteLine("The PassDPI service must run as root (it is started by systemd or launchd).");
             return 1;
         }
         var host = new ServiceHost();
@@ -119,7 +120,7 @@ public sealed class ServiceHost
     private static IControlListener CreateListener(Controller controller, ILog log)
     {
         if (OperatingSystem.IsWindows()) return new WindowsPipeListener(() => controller.OwnerSid, log);
-        if (OperatingSystem.IsLinux()) return new UnixSocketListener(() => controller.OwnerSid, log);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) return new UnixSocketListener(() => controller.OwnerSid, log);
         throw new PlatformNotSupportedException();
     }
 

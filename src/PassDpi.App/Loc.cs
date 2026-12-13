@@ -62,8 +62,9 @@ public sealed class Loc : INotifyPropertyChanged
 
     private sealed class Unsub(Action a) : IDisposable { public void Dispose() => a(); }
 
-    /// <summary>Texts that name the engine or the operating system have a "@linux" variant.</summary>
-    private static readonly string? OsSuffix = OperatingSystem.IsLinux() ? "@linux" : null;
+    /// <summary>Texts that name the engine or the operating system have a "@linux" and a "@macos" variant.</summary>
+    private static readonly string? OsSuffix =
+        OperatingSystem.IsLinux() ? "@linux" : OperatingSystem.IsMacOS() ? "@macos" : null;
 
     public string this[string key]
     {
@@ -206,6 +207,18 @@ public sealed class Loc : INotifyPropertyChanged
         ["Settings.AutoStartHint@linux"] = "Açıkken servis bilgisayar açılınca başlar. Kapalıyken arayüzü açınca başlatılır.",
         ["Settings.UninstallHint@linux"] = "Servisi, zapret2 dosyalarını, güvenlik duvarı kurallarını, ayarları ve ağ hafızasını siler.",
         ["Settings.About@linux"] = "PassDPI, zapret2'yi (MIT) kullanır. Telemetri yok. Ağ trafiği: test siteleri, motor indirmesi ve test sırasında DNS kontrolü (test sitelerinin adları Cloudflare'e, gerekirse Google'a sorulur) ile kısa hız ölçümü (Cloudflare, test başına en fazla ~20 MB).",
+        ["Code.EngineMissing@macos"] = "SpoofDPI dosyası eksik ya da doğrulanamadı. PassDPI'ı yeniden kurun.",
+        ["Code.OtherEngine@macos"] = "Bilgisayarda başka bir SpoofDPI çalışıyor. Onu kapatıp testi tekrar çalıştırın.",
+        ["Code.EngineBroken@macos"] = "SpoofDPI başlatılamadı (28080 portunu başka bir program kullanıyor olabilir). Log'a bakın.",
+        ["Code.StartFailed@macos"] = "SpoofDPI başlatılamadı. Log'a bakın.",
+        ["Svc.NotInstalledHint@macos"] = "Kurulum bir kez yönetici parolanızı ister. SpoofDPI resmi GitHub sürümünden indirilir ve SHA-256 ile doğrulanır.",
+        ["Svc.Installing@macos"] = "Kuruluyor… (parola gerekebilir)",
+        ["Svc.InstallCancelled@macos"] = "Yetki verilmedi.",
+        ["Profiles.CustomHint@macos"] = "Yalnızca SpoofDPI'ın --desync-…, --dns-…, --tcp-timeout ve --ipv6 seçenekleri kabul edilir. Dinleme adresini, sistem ayarlarını ya da yapılandırma dosyasını değiştiren seçenekler reddedilir.",
+        ["Settings.AutoStart@macos"] = "Açılışta başlat",
+        ["Settings.AutoStartHint@macos"] = "Açıkken servis Mac açılınca başlar. Kapalıyken arayüzü açınca başlatılır (yönetici parolası sorulur).",
+        ["Settings.UninstallHint@macos"] = "Servisi, SpoofDPI'ı, PassDPI'ın proxy ayarını, ayarları ve ağ hafızasını siler. Uygulamayı ardından Programlar klasöründen silebilirsiniz.",
+        ["Settings.About@macos"] = "PassDPI, SpoofDPI'ı (Apache-2.0) kullanır. SpoofDPI sistemin proxy ayarı üzerinden çalışır: tarayıcılar gibi sistem proxy'sini kullanan uygulamalar etkilenir. Telemetri yok. Ağ trafiği: test siteleri, motor indirmesi ve test sırasında DNS kontrolü (Cloudflare, gerekirse Google) ile kısa hız ölçümü (Cloudflare, test başına en fazla ~20 MB).",
 
         ["Err.Busy"] = "Zaten bir test çalışıyor.",
         ["Err.Generic"] = "İşlem başarısız: {0}",
@@ -341,6 +354,18 @@ public sealed class Loc : INotifyPropertyChanged
         ["Settings.AutoStartHint@linux"] = "When on, the service starts when the computer starts. When off, it starts when you open the app.",
         ["Settings.UninstallHint@linux"] = "Removes the service, the zapret2 files, the firewall rules, settings and network memory.",
         ["Settings.About@linux"] = "PassDPI uses zapret2 (MIT). No telemetry. Network traffic: the test sites, the engine download and, during a test, a DNS check (asks Cloudflare, or Google if needed, for the test sites' names) and a short speed check (Cloudflare, up to ~20 MB per test).",
+        ["Code.EngineMissing@macos"] = "The SpoofDPI file is missing or failed verification. Reinstall PassDPI.",
+        ["Code.OtherEngine@macos"] = "Another SpoofDPI is running on this Mac. Close it and run the test again.",
+        ["Code.EngineBroken@macos"] = "SpoofDPI could not start (another program may be using port 28080). See the log.",
+        ["Code.StartFailed@macos"] = "SpoofDPI failed to start. See the log.",
+        ["Svc.NotInstalledHint@macos"] = "Installing asks for your administrator password once. SpoofDPI is downloaded from the official GitHub release and verified with SHA-256.",
+        ["Svc.Installing@macos"] = "Installing… (your password may be required)",
+        ["Svc.InstallCancelled@macos"] = "Permission was not given.",
+        ["Profiles.CustomHint@macos"] = "Only SpoofDPI's --desync-…, --dns-…, --tcp-timeout and --ipv6 options are accepted. Options that change where it listens, system settings or its config file are rejected.",
+        ["Settings.AutoStart@macos"] = "Start at boot",
+        ["Settings.AutoStartHint@macos"] = "When on, the service starts when the Mac starts. When off, it starts when you open the app (asks for the administrator password).",
+        ["Settings.UninstallHint@macos"] = "Removes the service, SpoofDPI, PassDPI's proxy setting, settings and network memory. You can then delete the app from Applications.",
+        ["Settings.About@macos"] = "PassDPI uses SpoofDPI (Apache-2.0). SpoofDPI works through the system proxy setting: apps that use the system proxy, like browsers, are covered. No telemetry. Network traffic: the test sites, the engine download and, during a test, a DNS check (Cloudflare, or Google if needed) and a short speed check (Cloudflare, up to ~20 MB per test).",
 
         ["Err.Busy"] = "A test is already running.",
         ["Err.Generic"] = "Operation failed: {0}",

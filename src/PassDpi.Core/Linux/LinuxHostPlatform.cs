@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.Versioning;
+using PassDpi.Core.Unix;
 using PassDpi.Core.Platform;
 
 namespace PassDpi.Core.Linux;
@@ -13,39 +14,10 @@ public sealed class LinuxHostPlatform : IHostPlatform
     // ------------------------------------------------------------------ folders
 
     /// <summary>root:root, 0755 for binaries (users may read and run) or 0700 for data (no access).</summary>
-    public void EnsureSecureDirectory(string path, bool usersCanRead)
-    {
-        if (!Libc.IsRoot) throw new UnauthorizedAccessException("root is required.");
-        var st = Libc.Stat(path);
-        if (st != null && (st.Value.Mode & 0xF000) != 0x4000) // not a directory (a symlink or file planted there)
-            throw new IOException($"{path} exists and is not a directory.");
-        Directory.CreateDirectory(path);
-        Libc.Chown(path, 0, 0);
-        File.SetUnixFileMode(path, usersCanRead
-            ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-              UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute
-            : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
+    public void EnsureSecureDirectory(string path, bool usersCanRead) => UnixSecurity.EnsureSecureDirectory(path, usersCanRead);
 
     /// <summary>The folder and every folder above it are owned by root and not writable by group or others.</summary>
-    public bool IsDirectoryProtected(string path) => IsRootOnlyWritable(path);
-
-    public static bool IsRootOnlyWritable(string path)
-    {
-        var dir = Path.GetFullPath(path);
-        while (true)
-        {
-            var st = Libc.Stat(dir);
-            if (st == null) return false;
-            var (uid, _, mode) = st.Value;
-            if (uid != 0) return false;
-            // A sticky world-writable parent (like /tmp) is still unsafe for us: refuse it too.
-            if ((mode & 0x12) != 0) return false; // S_IWGRP | S_IWOTH
-            var parent = Path.GetDirectoryName(dir);
-            if (string.IsNullOrEmpty(parent) || parent == dir) return true;
-            dir = parent;
-        }
-    }
+    public bool IsDirectoryProtected(string path) => UnixSecurity.IsRootOnlyWritable(path);
 
     // ------------------------------------------------------------------ DNS
 

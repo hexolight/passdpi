@@ -454,6 +454,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Connection = Conn.Connecting;
             for (var i = 0; i < 20 && !IsConnected; i++) { await Task.Delay(500); await TryConnectAsync(); }
         }
+        // macOS: the administrator password dialog was dismissed.
+        catch (OperationCanceledException) { ShowBanner(L["Svc.InstallCancelled"], true); }
         catch (Exception ex) { ShowBanner(L.F("Svc.StartFailed", ex.Message), true); }
     }
 

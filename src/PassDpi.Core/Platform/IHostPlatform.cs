@@ -60,6 +60,7 @@ public static class HostPlatform
     {
         if (OperatingSystem.IsWindows()) return new WindowsHostPlatform();
         if (OperatingSystem.IsLinux()) return new Linux.LinuxHostPlatform();
+        if (OperatingSystem.IsMacOS()) return new Mac.MacHostPlatform();
         throw new PlatformNotSupportedException("PassDPI doesn't support this operating system yet.");
     }
 }

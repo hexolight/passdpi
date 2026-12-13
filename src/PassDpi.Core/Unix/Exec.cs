@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 
-namespace PassDpi.Core.Linux;
+namespace PassDpi.Core.Unix;
 
 /// <summary>
 /// Runs a system tool by its fixed name. The tool is looked up only in the root-owned system folders (never PATH,
 /// never the current folder), and arguments go through ArgumentList, so nothing is parsed by a shell.
 /// </summary>
 [SupportedOSPlatform("linux")]
+[SupportedOSPlatform("macos")]
 public static class Exec
 {
     private static readonly string[] SystemDirs = { "/usr/sbin", "/usr/bin", "/sbin", "/bin" };

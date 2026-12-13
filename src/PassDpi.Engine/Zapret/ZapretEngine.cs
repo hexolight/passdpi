@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using PassDpi.Core;
 using PassDpi.Core.Linux;
+using PassDpi.Core.Unix;
 
 namespace PassDpi.Engine.Zapret;
 
@@ -61,7 +62,7 @@ public sealed class ZapretEngine : IEngine
             _log.Error($"Engine files failed verification: {problem}. Refusing to start.");
             return false;
         }
-        if (!LinuxHostPlatform.IsRootOnlyWritable(_engineDir))
+        if (!UnixSecurity.IsRootOnlyWritable(_engineDir))
         {
             _log.Error($"{_engineDir} can be changed by non-root users. Refusing to start.");
             return false;

@@ -51,9 +51,24 @@ public static class SiteProber
     /// The one HttpClient used for everything. Connections are never reused ("Connection: close" and zero pool
     /// lifetime), so a result can't come from a connection opened under the previous profile.
     /// </summary>
-    public static readonly HttpClient Http = CreateClient();
+    public static readonly HttpClient Http = CreateClient(null);
 
-    private static HttpClient CreateClient()
+    private static readonly object ProxiedGate = new();
+    private static (Uri Proxy, HttpClient Client)? _proxied;
+
+    /// <summary>The direct client, or one that sends everything through a proxy engine (one client per address).</summary>
+    public static HttpClient ClientFor(Uri? proxy)
+    {
+        if (proxy == null) return Http;
+        lock (ProxiedGate)
+        {
+            if (_proxied is { } p && p.Proxy == proxy) return p.Client;
+            _proxied = (proxy, CreateClient(proxy));
+            return _proxied.Value.Client;
+        }
+    }
+
+    private static HttpClient CreateClient(Uri? proxy)
     {
         var http = new HttpClient(new SocketsHttpHandler
         {
@@ -61,7 +76,9 @@ public static class SiteProber
             PooledConnectionIdleTimeout = TimeSpan.Zero,
             AllowAutoRedirect = false,
             UseCookies = false,
-            UseProxy = false,
+            // Never the system proxy: either straight to the site, or explicitly through the engine.
+            UseProxy = proxy != null,
+            Proxy = proxy != null ? new WebProxy(proxy) { BypassProxyOnLocal = false } : null,
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = TimeSpan.FromSeconds(3),
         })
@@ -78,10 +95,11 @@ public static class SiteProber
     public static void FlushDns() => HostPlatform.Current.FlushDnsCache();
 
     /// <summary>One round: every site once, in parallel.</summary>
-    public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct) =>
-        new(await Task.WhenAll(sites.Select(s => ProbeOne(s, timeout, ct))).ConfigureAwait(false));
+    public static async Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, TimeSpan timeout, CancellationToken ct,
+        HttpClient? client = null) =>
+        new(await Task.WhenAll(sites.Select(s => ProbeOne(client ?? Http, s, timeout, ct))).ConfigureAwait(false));
 
-    private static async Task<SiteResult> ProbeOne(TestSite site, TimeSpan timeout, CancellationToken ct)
+    private static async Task<SiteResult> ProbeOne(HttpClient http, TestSite site, TimeSpan timeout, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
@@ -90,7 +108,7 @@ public static class SiteProber
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, site.Url);
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             var h3 = resp.Headers.TryGetValues("Alt-Svc", out var alt) && alt.Any(v => v.Contains("h3=", StringComparison.Ordinal));
             return new SiteResult(site.Url, site.IsControl, true, (int)sw.ElapsedMilliseconds, null, 1, 1, h3);
         }

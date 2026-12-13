@@ -137,6 +137,34 @@ yönlendirir ya da QUIC'i reddeder. Motor durunca tablo silinir; başka hiçbir 
 dokunulmaz. NAT ağıyla çalışan sanal makinelerde atlatma genellikle işe yaramaz; köprü (bridged) ağ
 kullanın.
 
+### macOS
+
+macOS'ta PassDPI, GoodbyeDPI yerine [SpoofDPI](https://github.com/xvzc/SpoofDPI) kullanır. macOS 12
+ya da üstü gerekir; Apple silicon ve Intel desteklenir.
+
+1. `PassDPI-<sürüm>-macos-arm64.zip` (Apple silicon) ya da `-macos-x64.zip` (Intel) dosyasını indirin,
+   açın ve **PassDPI.app**'i *Uygulamalar* klasörüne taşıyın.
+2. İlk açılışta macOS uygulamanın tanımlanmamış bir geliştiriciden geldiğini söyler; çünkü PassDPI
+   Apple tarafından onaylanmış (notarize) değildir, yalnızca ad-hoc imzalıdır. Uygulamaya sağ tıklayın →
+   **Aç** → **Aç**. macOS 15 ve sonrasında: uygulamayı bir kez açmayı deneyin, sonra *Sistem Ayarları →
+   Gizlilik ve Güvenlik* → **Yine de Aç**. Bunu yalnızca bir kez yaparsınız.
+3. **Kur**'a tıklayın. macOS bir kez yönetici parolanızı sorar.
+   - Servis `/Library/Application Support/PassDPI` klasörüne kopyalanır (sahibi root) ve
+     `com.hexolight.passdpi` adlı launchd servisi olarak kaydedilir.
+   - Mac'inizin işlemcisine uygun SpoofDPI `1.8.1` resmi GitHub release'inden indirilir. Arşiv ve
+     `spoofdpi` dosyası sabit SHA-256 değerleriyle doğrulanır.
+4. Windows'taki gibi **Test et**'e basın.
+
+SpoofDPI `127.0.0.1:28080` üzerinde çalışan yerel bir proxy'dir. Çalışırken sistemin otomatik proxy
+ayarını (PAC dosyası) kendisine yönlendirir, dururken bu ayarı yeniden kapatır. Bunu yapamadan
+kapanırsa PassDPI o tek ayarı kendisi kapatır; başka bir adrese işaret eden proxy ayarlarına asla
+dokunulmaz. Proxy ayarı üzerinden çalıştığı için tarayıcılar gibi sistem proxy'sini kullanan
+uygulamalar etkilenir; bu ayarı yok sayan uygulamalar etkilenmez. macOS'ta QUIC eklentisi yoktur:
+proxy üzerinden giden bağlantılar her zaman TCP'dir.
+
+**Açılışta başlat** kapalıyken uygulamayı açtığınızda servis yönetici parolası sorularak başlatılır.
+PassDPI'ı kaldırmak için önce uygulamadaki **Kaldır**'ı kullanın, sonra PassDPI.app'i silin.
+
 ### Ayarlar
 
 - **Windows ile başlat.** Servisin başlangıç türünü Otomatik ve El ile arasında değiştirir.
@@ -184,6 +212,25 @@ Linux'ta aynı kurallar Linux araçlarıyla uygulanır:
   okuyan (`@dosya`, `--hostlist=`), Lua çalıştıran (`--lua-init`, `luaexec`) ya da nfqws2'nin çalışma
   biçimini değiştiren her şey reddedilir.
 - Güvenlik duvarı değişiklikleri yalnızca PassDPI'ın kendi `inet passdpi` nftables tablosuyla sınırlıdır.
+
+macOS'ta:
+
+- Servis launchd altında root olarak çalışır. `/Library/Application Support/PassDPI` root'a aittir ve
+  başkası yazamaz (veri klasörü `0700`). Motor dosyalarına giden yoldaki herhangi bir klasöre root
+  dışında biri yazabiliyorsa motor başlamaz.
+- Kontrol kanalı, yalnızca root'un yazabildiği `/Library/Application Support/PassDPI/run` içindeki bir
+  Unix soketidir (`/var/run` değil; macOS'ta o klasöre grup da yazabilir). Servis her istemcinin
+  kimliğini çekirdekten (`LOCAL_PEERCRED`) okur ve yalnızca kurulumu yapan kullanıcıyı ve root'u kabul
+  eder. Uygulama da karşı tarafın root ve launchd servisinin süreci olduğunu kontrol eder.
+- Yönetici yetkisi macOS'un kendi parola penceresiyle istenir (`osascript … with administrator
+  privileges`). Her argüman AppleScript tarafından tırnaklanır ve yetkili süreç root'un kendi `HOME`
+  klasörüyle çalışır; kullanıcının klasörlerinden hiçbir şey yüklemez.
+- SpoofDPI `--clean` ile (hiçbir yapılandırma dosyası okunmadan) başlatılır ve yalnızca `127.0.0.1`
+  üzerinde dinler. Özel argümanlarda yalnızca `--desync-…`, `--dns-…`, `--tcp-timeout` ve `--ipv6`
+  seçenekleri kabul edilir; dinleme adresini, yapılandırdığı ayarları ya da okuduğu dosyayı
+  değiştiren her şey reddedilir.
+- PassDPI'ın değiştirdiği tek sistem ayarı yukarıda anlatılan otomatik proxy adresidir; o da yalnızca
+  motor çalışırken.
 
 ## Derleme
 

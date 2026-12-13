@@ -29,12 +29,6 @@ jobs:
       - name: Test
         run: dotnet test tests/PassDpi.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
 
-      # Keeps the shared code portable to macOS; nothing is published for it yet.
-      - name: Compile service and app for macOS
-        run: |
-          dotnet build src/PassDpi.Service -c Release -r osx-arm64
-          dotnet build src/PassDpi.App -c Release -r osx-arm64
-
       - name: Publish
         shell: pwsh
         run: |
@@ -69,9 +63,40 @@ jobs:
           name: PassDPI-linux
           path: artifacts/PassDPI-*-linux-*
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      # PassDPI.app, ad-hoc signed and zipped with ditto (see build/publish.ps1).
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_type }}" -eq "tag" ? "${{ github.ref_name }}".TrimStart('v') : ""
+          ./build/publish.ps1 -Version $v -Runtime osx-arm64
+          ./build/publish.ps1 -Version $v -Runtime osx-x64
+
+      - name: Check the bundles
+        run: |
+          for z in artifacts/PassDPI-*-macos-*.zip; do
+            d=$(mktemp -d); ditto -x -k "$z" "$d"
+            codesign --verify --deep --strict "$d/PassDPI.app"
+            file "$d/PassDPI.app/Contents/MacOS/PassDPI"
+            plutil -lint "$d/PassDPI.app/Contents/Info.plist"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PassDPI-macos
+          path: artifacts/PassDPI-*-macos-*
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, linux]
+    needs: [build, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,6 +107,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: PassDPI-linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: PassDPI-macos
       - uses: softprops/action-gh-release@v3
         with:
           draft: true

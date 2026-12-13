@@ -40,6 +40,7 @@ public static class ClientPlatform
     {
         if (OperatingSystem.IsWindows()) return new WindowsClientPlatform();
         if (OperatingSystem.IsLinux()) return new LinuxClientPlatform();
+        if (OperatingSystem.IsMacOS()) return new MacClientPlatform();
         return null;
     }
 }

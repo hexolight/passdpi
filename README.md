@@ -134,6 +134,35 @@ packets of each HTTP/HTTPS connection to nfqws2 and, for the DNS and QUIC add-on
 rejects QUIC. Stopping the engine deletes the table; no other firewall rule is touched. On a virtual
 machine with NAT networking the bypass usually can't work; use bridged networking.
 
+### macOS
+
+PassDPI on macOS uses [SpoofDPI](https://github.com/xvzc/SpoofDPI) instead of GoodbyeDPI. It needs
+macOS 12 or newer, on Apple silicon or Intel.
+
+1. Download `PassDPI-<version>-macos-arm64.zip` (Apple silicon) or `-macos-x64.zip` (Intel), unzip it
+   and move **PassDPI.app** to *Applications*.
+2. The first time, macOS says the app is from an unidentified developer, because PassDPI isn't
+   notarized by Apple (it is ad-hoc signed only, like the unsigned Windows build above). Right-click
+   the app → **Open** → **Open**.
+   On macOS 15 and newer: try to open it once, then *System Settings → Privacy & Security* →
+   **Open Anyway**. You only do this once.
+3. Click **Install**. macOS asks for your administrator password once.
+   - The service is copied to `/Library/Application Support/PassDPI` (owned by root) and registered
+     as the launchd daemon `com.hexolight.passdpi`.
+   - SpoofDPI `1.8.1` for your Mac's processor is downloaded from the official GitHub release; the
+     archive and the `spoofdpi` binary are checked against pinned SHA-256 hashes.
+4. Press **Run test** as on Windows.
+
+SpoofDPI is a local proxy on `127.0.0.1:28080`. While it runs it points the system's automatic proxy
+setting (a PAC file) at itself and turns that setting off again when it stops. If it ever stops
+without doing so, PassDPI turns off that one setting itself; proxy settings that point anywhere else
+are never touched. Because it works through the proxy setting, apps that use the system proxy, such as
+browsers, are covered; apps that ignore it are not. There is no QUIC add-on on macOS: proxied
+connections are always TCP.
+
+When **Start at boot** is off, opening the app starts the service after asking for the administrator
+password. To remove PassDPI, use **Uninstall** in the app first, then delete PassDPI.app.
+
 ### Settings
 
 - **Start with Windows.** Switches the service between Automatic and Manual start. When it is
@@ -177,6 +206,24 @@ On Linux the same rules apply with Linux mechanisms:
   (`@file`, `--hostlist=`), runs Lua (`--lua-init`, `luaexec`) or changes how nfqws2 runs is rejected.
 - Firewall changes are limited to PassDPI's own `inet passdpi` nftables table.
 
+On macOS:
+
+- The service runs as root under launchd. `/Library/Application Support/PassDPI` belongs to root and
+  can't be written by anyone else (data is `0700`); the engine refuses to start if any folder on the
+  path to its files is writable by a non-root user.
+- The control channel is a Unix socket in `/Library/Application Support/PassDPI/run`, a root-only
+  folder (not `/var/run`, which is group-writable on macOS). The service reads each client's identity
+  from the kernel (`LOCAL_PEERCRED`) and accepts only the installing user and root; the app checks the
+  other end is root and the launchd job's process.
+- Administrator rights are asked through macOS's own password dialog (`osascript … with
+  administrator privileges`). Every argument is quoted by AppleScript, and the elevated process gets
+  root's own `HOME`, so it never loads anything from the user's folders.
+- SpoofDPI is started with `--clean` (no config file is read) and listens only on `127.0.0.1`. Custom
+  arguments accept only its `--desync-…`, `--dns-…`, `--tcp-timeout` and `--ipv6` options; anything
+  that changes where it listens, what it configures or which file it reads is rejected.
+- The only system setting PassDPI changes is the automatic proxy URL described above, and only while
+  the engine runs.
+
 ## Build
 
 Requirements: Windows 10/11 x64 and the .NET 8 SDK (newer SDKs work too).
@@ -185,6 +232,7 @@ Requirements: Windows 10/11 x64 and the .NET 8 SDK (newer SDKs work too).
 dotnet build PassDpi.sln -c Release
 dotnet test tests/PassDpi.Tests -c Release
 powershell -File build/publish.ps1   # → artifacts/PassDPI-<version>-win-x64.exe
+powershell -File build/publish.ps1 -Runtime osx-arm64   # → PassDPI-<version>-macos-arm64.zip (sign on a Mac)
 ```
 
 The service and the Avalonia app are both published as trimmed, self-contained single files, and

@@ -17,14 +17,15 @@ public static class Installer
     /// <summary>Resource name of the app icon (an .ico whose largest image is a PNG), used for the Linux menu entry.</summary>
     public const string EmbeddedIconResource = "PassDpi.Icon.ico";
 
-    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
-    /// <param name="owner">The user who clicked Install (Windows SID or Linux uid); only they may use the service.</param>
+    /// <param name="owner">The user who clicked Install (Windows SID or Unix uid); only they may use the service.</param>
     /// <param name="engineFolder">Windows only: an existing GoodbyeDPI folder.</param>
     public static Task InstallAsync(string owner, string? engineFolder, ILog log, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows()) return WindowsInstaller.InstallAsync(owner, engineFolder, log, ct);
         if (OperatingSystem.IsLinux()) return LinuxInstaller.InstallAsync(owner, log, ct);
+        if (OperatingSystem.IsMacOS()) return MacInstaller.InstallAsync(owner, log, ct);
         throw new PlatformNotSupportedException();
     }
 
@@ -32,6 +33,7 @@ public static class Installer
     {
         if (OperatingSystem.IsWindows()) WindowsInstaller.Uninstall(log);
         else if (OperatingSystem.IsLinux()) LinuxInstaller.Uninstall(log);
+        else if (OperatingSystem.IsMacOS()) MacInstaller.Uninstall(log);
         else throw new PlatformNotSupportedException();
     }
 

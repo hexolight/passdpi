@@ -5,6 +5,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using PassDpi.Core;
 using PassDpi.Core.Linux;
+using PassDpi.Core.Unix;
 
 namespace PassDpi.Service;
 
@@ -87,10 +88,12 @@ public sealed class WindowsPipeListener : IControlListener
 }
 
 /// <summary>
-/// Linux Unix socket in /run/passdpi, a folder only root can write to (created by systemd). Every connection's
-/// peer credentials are checked: only the installing user (and root) may talk to the service.
+/// Unix socket in a folder only root can write to: /run/passdpi on Linux (created by systemd), and on macOS a folder
+/// in the install folder that the service creates itself. Every connection's peer credentials are checked: only
+/// the installing user (and root) may talk to the service.
 /// </summary>
 [SupportedOSPlatform("linux")]
+[SupportedOSPlatform("macos")]
 public sealed class UnixSocketListener : IControlListener
 {
     private readonly Func<string> _ownerUid;
@@ -106,9 +109,12 @@ public sealed class UnixSocketListener : IControlListener
     private Socket Listen()
     {
         if (_socket != null) return _socket;
-        var path = AppPaths.LinuxSocketPath;
-        if (!LinuxHostPlatform.IsRootOnlyWritable(AppPaths.LinuxRuntimeDir))
-            throw new UnauthorizedAccessException($"{AppPaths.LinuxRuntimeDir} is not a root-only folder.");
+        var dir = AppPaths.UnixRuntimeDir;
+        var path = AppPaths.UnixSocketPath;
+        // launchd has no RuntimeDirectory: create it (root-owned, 0755 so the user can reach the socket).
+        if (OperatingSystem.IsMacOS()) UnixSecurity.EnsureSecureDirectory(dir, usersCanRead: true);
+        if (!UnixSecurity.IsRootOnlyWritable(dir))
+            throw new UnauthorizedAccessException($"{dir} is not a root-only folder.");
         if (File.Exists(path)) File.Delete(path); // left over from a previous run; only root can have put it there
         var s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
@@ -135,7 +141,7 @@ public sealed class UnixSocketListener : IControlListener
             var client = await listener.AcceptAsync(ct).ConfigureAwait(false);
             try
             {
-                var (pid, uid, _) = Libc.PeerCredentials(client);
+                var (pid, uid) = Libc.PeerCredentials(client);
                 if (uid == 0 || uid.ToString(System.Globalization.CultureInfo.InvariantCulture) == _ownerUid())
                     return new NetworkStream(client, ownsSocket: true);
                 _log.Warn($"Refused a control connection from uid {uid} (pid {pid}): only the installing user may connect.");
@@ -148,6 +154,6 @@ public sealed class UnixSocketListener : IControlListener
     public void Dispose()
     {
         _socket?.Dispose();
-        try { File.Delete(AppPaths.LinuxSocketPath); } catch { }
+        try { File.Delete(AppPaths.UnixSocketPath); } catch { }
     }
 }

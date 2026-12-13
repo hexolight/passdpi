@@ -36,14 +36,21 @@ public sealed class LiveTestEnvironment : ITestEnvironment
         SiteProber.FlushDns();
     }
 
+    /// <summary>Through the engine when it is a running proxy (SpoofDPI); straight to the sites otherwise.</summary>
+    private HttpClient Client => SiteProber.ClientFor(_engine.IsRunning ? _engine.Proxy : null);
+
     public Task<ProbeResult> ProbeAsync(IReadOnlyList<TestSite> sites, CancellationToken ct) =>
-        SiteProber.ProbeAsync(sites, SiteTimeout, ct);
+        SiteProber.ProbeAsync(sites, SiteTimeout, ct, Client);
 
     public Task<DnsReport> CheckDnsAsync(IReadOnlyList<string> hosts, CancellationToken ct) =>
         DnsCheck.RunAsync(SiteProber.Http, hosts, SiteTimeout, ct);
 
-    public Task<double?> MeasureMbpsAsync(CancellationToken ct) => SpeedMeter.MeasureAsync(SiteProber.Http, ct);
+    public Task<double?> MeasureMbpsAsync(CancellationToken ct) => SpeedMeter.MeasureAsync(Client, ct);
 
-    public Task<bool> QuicWorksAsync(string host, CancellationToken ct) =>
-        QuicProbe.WorksAsync(host, TimeSpan.FromSeconds(1), ct);
+    /// <summary>
+    /// A proxy engine carries no QUIC: programs that use it reach sites over TCP, so there is nothing to block.
+    /// </summary>
+    public Task<bool> QuicWorksAsync(string host, CancellationToken ct) => _engine.Proxy != null
+        ? Task.FromResult(true)
+        : QuicProbe.WorksAsync(host, TimeSpan.FromSeconds(1), ct);
 }

@@ -38,6 +38,17 @@ GoodbyeDPI itself bundles code under these licenses (see its `licenses/` folder)
   official release `v1.0.8` (`zapret2-v1.0.8.tar.gz`), downloaded at install time, SHA-256 verified
   and run unmodified as a child process.
 
+## SpoofDPI (macOS)
+
+- Project: https://github.com/xvzc/SpoofDPI
+- Copyright: xvzc and SpoofDPI contributors
+- License: Apache License 2.0 (`LICENSE` in the release archive, copied to
+  `/Library/Application Support/PassDPI/engine/licenses/LICENSE-spoofdpi.txt`)
+- Used as: on macOS only, the `spoofdpi` binary from the official release `v1.8.1`
+  (`spoofdpi_1.8.1_darwin_arm64.tar.gz` or `spoofdpi_1.8.1_darwin_x86_64.tar.gz`), downloaded at
+  install time, SHA-256 verified and run unmodified as a child process. PassDPI does not link against
+  or redistribute SpoofDPI.
+
 ## .NET
 
 - Microsoft .NET runtime and libraries (bundled in the self-contained executables)

@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Runtime.Versioning;
 using PassDpi.Core;
 using PassDpi.Core.Linux;
+using PassDpi.Core.Unix;
 using PassDpi.Core.Platform;
 
 namespace PassDpi.App.Services;
@@ -23,7 +24,7 @@ internal sealed class LinuxClientPlatform : IClientPlatform
     public async Task<PipeClient?> ConnectAsync(int timeoutMs, CancellationToken ct)
     {
         // Only root can create anything in /run/passdpi; refuse a socket anywhere else.
-        if (!LinuxHostPlatform.IsRootOnlyWritable(AppPaths.LinuxRuntimeDir)) return null;
+        if (!UnixSecurity.IsRootOnlyWritable(AppPaths.LinuxRuntimeDir)) return null;
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
@@ -32,7 +33,7 @@ internal sealed class LinuxClientPlatform : IClientPlatform
             await socket.ConnectAsync(new UnixDomainSocketEndPoint(AppPaths.LinuxSocketPath), timeout.Token).ConfigureAwait(false);
 
             // The other end must be root and the PassDPI service's own process.
-            var (pid, uid, _) = Libc.PeerCredentials(socket);
+            var (pid, uid) = Libc.PeerCredentials(socket);
             var servicePid = Service.ProcessId();
             if (uid != 0 || servicePid == 0 || pid != servicePid)
             {

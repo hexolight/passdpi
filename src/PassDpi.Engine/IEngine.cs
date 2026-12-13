@@ -46,6 +46,12 @@ public interface IEngine : IDisposable
     EngineProfile? Current { get; }
     bool IsRunning { get; }
 
+    /// <summary>
+    /// Null for engines that change packets for every program (GoodbyeDPI, zapret2). Engines that are a local proxy
+    /// (SpoofDPI) return its address: only traffic sent through it is changed, so the tests must use it too.
+    /// </summary>
+    Uri? Proxy => null;
+
     /// <summary>True when the engine's pinned files are present and unchanged.</summary>
     bool VerifyInstalled(out string? problem);
 

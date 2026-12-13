@@ -18,21 +18,25 @@ public static class AppPaths
     public static string AppExeName => OperatingSystem.IsWindows() ? "PassDPI.exe" : "passdpi";
 
     /// <summary>
-    /// Binaries, writable only by administrators/root: C:\Program Files\PassDPI on Windows, /opt/passdpi on Linux.
+    /// Binaries, writable only by administrators/root: C:\Program Files\PassDPI on Windows, /opt/passdpi on Linux,
+    /// /Library/Application Support/PassDPI on macOS.
     /// </summary>
-    public static string InstallDir => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PassDPI")
+    public static string InstallDir =>
+        OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PassDPI")
+        : OperatingSystem.IsMacOS() ? MacInstallDir
         : "/opt/passdpi";
 
-    /// <summary>The engine's files (goodbyedpi.exe + WinDivert, or nfqws2 + its Lua scripts).</summary>
+    /// <summary>The engine's files (goodbyedpi.exe + WinDivert, nfqws2 + its Lua scripts, or spoofdpi).</summary>
     public static string EngineDir => Path.Combine(InstallDir, "engine");
 
     public static string ServiceExePath => Path.Combine(InstallDir, ServiceExeName);
+    /// <summary>The installed app on Windows and Linux. On macOS the app bundle stays where the user put it.</summary>
     public static string AppExePath => Path.Combine(InstallDir, AppExeName);
 
-    /// <summary>Settings, network memory, logs (protected): C:\ProgramData\PassDPI or /var/lib/passdpi.</summary>
-    public static string DataDir => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PassDPI")
+    /// <summary>Settings, network memory, logs (protected): C:\ProgramData\PassDPI, /var/lib/passdpi, or Data inside the macOS install folder.</summary>
+    public static string DataDir =>
+        OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PassDPI")
+        : OperatingSystem.IsMacOS() ? MacInstallDir + "/Data"
         : "/var/lib/passdpi";
 
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
@@ -57,4 +61,20 @@ public static class AppPaths
     /// <summary>Lets only the installing user start/stop passdpi.service without a password prompt.</summary>
     public const string LinuxPolkitRule = "/etc/polkit-1/rules.d/50-passdpi.rules";
     public const string LinuxIconFile = "/usr/share/icons/hicolor/256x256/apps/passdpi.png";
+
+    // ------------------------------------------------------------------ macOS only
+
+    public const string MacInstallDir = "/Library/Application Support/PassDPI";
+    /// <summary>
+    /// Folder of the control socket, created by the service. Not /var/run: that folder is group-writable on macOS,
+    /// and every folder above the socket must be writable only by root.
+    /// </summary>
+    public const string MacRuntimeDir = MacInstallDir + "/run";
+    public const string MacSocketPath = MacRuntimeDir + "/control.sock";
+    public const string MacLaunchdLabel = "com.hexolight.passdpi";
+    public const string MacLaunchdPlist = "/Library/LaunchDaemons/" + MacLaunchdLabel + ".plist";
+
+    /// <summary>Folder of the control socket on Linux and macOS.</summary>
+    public static string UnixRuntimeDir => OperatingSystem.IsMacOS() ? MacRuntimeDir : LinuxRuntimeDir;
+    public static string UnixSocketPath => OperatingSystem.IsMacOS() ? MacSocketPath : LinuxSocketPath;
 }

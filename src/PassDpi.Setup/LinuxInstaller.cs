@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using PassDpi.Core;
 using PassDpi.Core.Linux;
+using PassDpi.Core.Unix;
 using PassDpi.Core.Platform;
 using PassDpi.Core.Validation;
 using PassDpi.Engine.Zapret;
