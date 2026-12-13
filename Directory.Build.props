@@ -11,7 +11,7 @@
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- Shown in the file's Properties → Details and by SmartScreen next to the file name. -->
     <Company>PassDPI contributors</Company>
     <Product>PassDPI</Product>
