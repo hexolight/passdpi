@@ -12,9 +12,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Version>0.2.0</Version>
-    <Company>PassDPI</Company>
+    <!-- Shown in the file's Properties → Details and by SmartScreen next to the file name. -->
+    <Company>PassDPI contributors</Company>
     <Product>PassDPI</Product>
-    <Copyright>MIT License</Copyright>
+    <Authors>PassDPI contributors</Authors>
+    <Copyright>Copyright (c) 2026 PassDPI contributors. MIT License.</Copyright>
+    <RepositoryUrl>https://github.com/hexolight/passdpi</RepositoryUrl>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Deterministic>true</Deterministic>

@@ -109,11 +109,44 @@ DNS yönlendiren bir profil açıkken DNS sorgularınız o DNS sağlayıcısına
 
 Sonraki seferlerde PassDPI'ı Başlat menüsünden açabilirsiniz.
 
-> **SmartScreen / antivirüs uyarısı.** PassDPI kod imzalı değildir. Bu yüzden Windows SmartScreen
-> "Windows bilgisayarınızı korudu" diyebilir. *Ek bilgi → Yine de çalıştır* seçeneğini kullanın.
-> Birçok antivirüs programı da GoodbyeDPI ve WinDivert'i ağ paketlerini yakaladıkları için
-> "riskware" ya da "hacktool" olarak işaretler. Bu tür araçlar için bu beklenen bir durumdur.
-> İsterseniz kaynak koddan kendiniz derleyebilirsiniz.
+### "Windows bilgisayarınızı korudu" (SmartScreen)
+
+PassDPI ücretli bir kod imzalama sertifikasıyla imzalı değildir. SmartScreen de henüz az kişinin
+indirdiği yeni dosyalar için uyarı verir. Bu uyarı zararlı bir şey bulunduğu anlamına gelmez. Her yeni
+sürüm indirme geçmişi olmadan başladığı için uyarı güncellemeden sonra yeniden çıkabilir.
+
+1. Önce indirdiğiniz dosyayı doğrulayın (aşağıdaki *İndirmeyi doğrulama* bölümüne bakın).
+2. Mavi pencerede **Ek bilgi**'ye tıklayın. Dosya adı ve *Yayımcı: Bilinmeyen yayımcı* görünür.
+3. Dosya adının bu deponun Releases sayfasından indirdiğiniz dosya olduğunu kontrol edin, sonra
+   **Yine de çalıştır**'a tıklayın.
+
+SmartScreen'i ya da antivirüsünüzü kapatmanız gerekmez, kapatmayın da. Bazı antivirüs programları
+GoodbyeDPI ve WinDivert'i ağ paketlerini yakaladıkları için "riskware" ya da "hacktool" olarak
+işaretler; bu tür araçlar için beklenen bir durumdur. İndirilen bir derlemeye güvenmek istemezseniz
+kaynak koddan kendiniz derleyin.
+
+### İndirmeyi doğrulama
+
+Her sürüm, dosyaların SHA-256 değerlerini `SHA256SUMS.txt` içinde listeler (ayrıca her dosyanın
+yanında bir `.sha256` dosyası vardır). Kendi kopyanızla karşılaştırın:
+
+```powershell
+Get-FileHash .\PassDPI-0.3.0-win-x64.exe -Algorithm SHA256
+```
+
+Linux ya da macOS'ta: `shasum -a 256 PassDPI-*` (ya da `sha256sum`).
+
+Sürüm dosyalarının bir de **derleme kaynağı kaydı** (build provenance attestation) vardır: o dosyanın
+bu deponun kaynak kodundan, belirli bir commit'te GitHub Actions tarafından derlendiğini gösteren
+herkese açık, imzalı (Sigstore) bir kayıt. [GitHub CLI](https://cli.github.com) ile kontrol
+edebilirsiniz:
+
+```powershell
+gh attestation verify .\PassDPI-0.3.0-win-x64.exe -R hexolight/passdpi
+```
+
+Dosyanın hangi iş akışı ve commit'ten geldiğini yazar; dosya değiştirilmişse ya da başka bir yerde
+derlenmişse hata verir.
 
 ### Linux
 

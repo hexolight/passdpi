@@ -13,6 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # Optional code signing: set these repository secrets and the release is signed; without them it is
+      # built unsigned, as before. See docs/RELEASING.md.
+      SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      PASSDPI_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 
@@ -29,11 +34,24 @@ jobs:
       - name: Test
         run: dotnet test tests/PassDpi.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
 
+      - name: Load the signing certificate
+        if: env.SIGN_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          "PASSDPI_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+
       - name: Publish
         shell: pwsh
         run: |
           $v = "${{ github.ref_type }}" -eq "tag" ? "${{ github.ref_name }}".TrimStart('v') : ""
           ./build/publish.ps1 -Version $v
+
+      - name: Remove the signing certificate
+        if: always() && env.PASSDPI_SIGN_PFX != ''
+        shell: pwsh
+        run: Remove-Item $env:PASSDPI_SIGN_PFX -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v7
         with:
@@ -65,6 +83,15 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    env:
+      # Optional Developer ID signing and notarization (docs/RELEASING.md). Without these secrets the app is
+      # ad-hoc signed and macOS asks once before the first start.
+      MAC_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+      MAC_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      PASSDPI_MAC_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      PASSDPI_APPLE_ID: ${{ secrets.APPLE_ID }}
+      PASSDPI_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      PASSDPI_APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 
@@ -72,7 +99,20 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      # PassDPI.app, ad-hoc signed and zipped with ditto (see build/publish.ps1).
+      - name: Load the signing certificate
+        if: env.MAC_CERT_P12_BASE64 != ''
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"; kcpw="$(uuidgen)"
+          echo "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      # PassDPI.app, signed (Developer ID or ad-hoc) and zipped with ditto (see build/publish.ps1).
       - name: Publish
         shell: pwsh
         run: |
@@ -85,9 +125,14 @@ jobs:
           for z in artifacts/PassDPI-*-macos-*.zip; do
             d=$(mktemp -d); ditto -x -k "$z" "$d"
             codesign --verify --deep --strict "$d/PassDPI.app"
+            codesign -dv "$d/PassDPI.app" 2>&1 | grep -E "Authority|Signature|TeamIdentifier" || true
             file "$d/PassDPI.app/Contents/MacOS/PassDPI"
             plutil -lint "$d/PassDPI.app/Contents/Info.plist"
           done
+
+      - name: Remove the signing keychain
+        if: always() && env.MAC_CERT_P12_BASE64 != ''
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - uses: actions/upload-artifact@v7
         with:
@@ -100,6 +145,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write      # signs the provenance attestation (Sigstore, keyless)
+      attestations: write  # stores it on GitHub
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -110,7 +157,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: PassDPI-macos
+
+      - name: One checksum file for the release
+        # "<lowercase hash>  <file>" per line, as sha256sum -c expects; the Windows job wrote CRLF.
+        run: |
+          cat PassDPI-*.sha256 | tr -d '\r' | awk '{ print tolower($1) "  " $2 }' | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      # Publicly records that these exact files were built by this workflow from this commit. Anyone can
+      # check a download with: gh attestation verify <file> -R hexolight/passdpi
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: SHA256SUMS.txt
+
       - uses: softprops/action-gh-release@v3
         with:
           draft: true
-          files: PassDPI-*
+          files: |
+            PassDPI-*
+            SHA256SUMS.txt

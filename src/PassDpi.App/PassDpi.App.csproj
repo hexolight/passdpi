@@ -3,6 +3,9 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>PassDpi.App</RootNamespace>
     <AssemblyName>PassDPI</AssemblyName>
+    <!-- File description (Windows shows it in UAC and SmartScreen dialogs). -->
+    <AssemblyTitle>PassDPI</AssemblyTitle>
+    <Description>PassDPI: DPI bypass with automatic profile testing</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\passdpi.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>

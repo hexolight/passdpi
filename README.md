@@ -107,10 +107,42 @@ When a DNS-redirecting profile is active, your DNS queries go to that DNS provid
 
 Later you can open PassDPI from the Start menu.
 
-> **SmartScreen / antivirus warning.** PassDPI is not code-signed, so Windows SmartScreen may
-> say "Windows protected your PC". Click *More info → Run anyway*. Many antivirus products also flag
-> GoodbyeDPI and WinDivert as "riskware" or "hacktool", because they intercept network packets.
-> This is expected for this kind of tool. Build from source if you prefer.
+### "Windows protected your PC" (SmartScreen)
+
+PassDPI isn't signed with a paid code-signing certificate, and SmartScreen warns about new files that
+few people have downloaded yet. The warning doesn't mean anything malicious was found. Each new release
+starts with no download history, so the warning can come back after an update.
+
+1. Check your download first (see [Verify your download](#verify-your-download)).
+2. In the blue window, click **More info**. It shows the file name and *Publisher: Unknown publisher*.
+3. Check that the file name is the one you downloaded from this repository's Releases page, then click
+   **Run anyway**.
+
+You don't need to turn SmartScreen or your antivirus off, and you shouldn't. Some antivirus products
+flag GoodbyeDPI and WinDivert as "riskware" or "hacktool", because they intercept network packets; this
+is expected for this kind of tool. If you'd rather not trust a downloaded build, build from source.
+
+### Verify your download
+
+Every release lists the SHA-256 of each file in `SHA256SUMS.txt` (and a `.sha256` file next to each
+download). Compare it with your copy:
+
+```powershell
+Get-FileHash .\PassDPI-0.3.0-win-x64.exe -Algorithm SHA256
+```
+
+On Linux or macOS: `shasum -a 256 PassDPI-*` (or `sha256sum`).
+
+Release files also carry a **build provenance attestation**: a public, signed record (Sigstore) that
+GitHub Actions built that exact file from this repository's source at a given commit. With the
+[GitHub CLI](https://cli.github.com) you can check it:
+
+```powershell
+gh attestation verify .\PassDPI-0.3.0-win-x64.exe -R hexolight/passdpi
+```
+
+It prints the workflow and commit the file came from, or fails if the file was changed or built
+anywhere else.
 
 ### Linux
 

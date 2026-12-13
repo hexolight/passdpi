@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>PassDpi.Service</RootNamespace>
     <AssemblyName>PassDpi.Service</AssemblyName>
+    <AssemblyTitle>PassDPI Service</AssemblyTitle>
+    <Description>Runs the PassDPI engine; controlled by the PassDPI app</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Publish: one small self-contained, trimmed file -->
