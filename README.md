@@ -22,6 +22,9 @@ remembers it per network. After that, **Connect** starts the saved profile right
 - Turkish and English, dark and light theme.
 - No telemetry. See [Network traffic](#network-traffic) for every connection it makes.
 
+> **Legal:** PassDPI is not a VPN and does not hide who you are. You are responsible for using it
+> lawfully where you live. Read the [legal disclaimer](DISCLAIMER.md) before use.
+
 ## How it works
 
 ```
@@ -293,5 +296,5 @@ PassDPI is MIT licensed (see `LICENSE`). GoodbyeDPI is Apache-2.0 and WinDivert 
 Both are downloaded at install time and are not part of this repository. See
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-PassDPI is not affiliated with the GoodbyeDPI or WinDivert projects. Check the laws in your country
-before using circumvention tools.
+PassDPI is not affiliated with the GoodbyeDPI, WinDivert, zapret2 or SpoofDPI projects. Check the
+laws in your country before using circumvention tools; see the [legal disclaimer](DISCLAIMER.md).

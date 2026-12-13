@@ -24,6 +24,10 @@ profili hemen başlatır.
 - Türkçe ve İngilizce, koyu ve açık tema.
 - Telemetri yok. Yaptığı bütün bağlantılar [Ağ trafiği](#ağ-trafiği) bölümünde listelenmiştir.
 
+> **Yasal uyarı:** PassDPI bir VPN değildir ve kimliğinizi gizlemez. Bulunduğunuz yerde yasalara
+> uygun kullanmak sizin sorumluluğunuzdadır. Kullanmadan önce
+> [yasal sorumluluk reddini](DISCLAIMER.md#türkçe) okuyun.
+
 ## Nasıl çalışır
 
 ```
@@ -284,5 +288,6 @@ PassDPI MIT lisanslıdır (bkz. `LICENSE`). GoodbyeDPI Apache-2.0, WinDivert ise
 lisanslıdır. İkisi de kurulum sırasında indirilir ve bu deponun parçası değildir. Ayrıntılar için
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) dosyasına bakın.
 
-PassDPI'ın GoodbyeDPI ya da WinDivert projeleriyle bir bağlantısı yoktur. Engel aşma araçlarını
-kullanmadan önce ülkenizdeki yasaları kontrol edin.
+PassDPI'ın GoodbyeDPI, WinDivert, zapret2 ya da SpoofDPI projeleriyle bir bağlantısı yoktur. Engel
+aşma araçlarını kullanmadan önce ülkenizdeki yasaları kontrol edin; ayrıntılar için
+[yasal sorumluluk reddine](DISCLAIMER.md#türkçe) bakın.
